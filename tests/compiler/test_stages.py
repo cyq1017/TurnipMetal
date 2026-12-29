@@ -1368,6 +1368,36 @@ ret i32 %r }}"""
         with self.assertRaisesRegex(lab.Refused, 'shared'):
             self.run_with(self.TABLE)
 
+    def test_a_global_brings_its_constructor_and_its_imports(self):
+        main = air.kernel('%r0 = load i32, ptr addrspace(2) @made', [], ['i32'], '@made = external addrspace(2) constant i32')
+        library = """@made = addrspace(2) global i32 0
+@answer = addrspace(2) constant i32 44
+declare i32 @init()
+define internal void @make() {
+%v = call i32 @init()
+store i32 %v, ptr addrspace(2) @made
+ret void }
+@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @make, ptr null }]"""
+        other = """@answer = external addrspace(2) constant i32
+define i32 @init() { %v = load i32, ptr addrspace(2) @answer
+ret i32 %v }"""
+        self.assertEqual([44, 44], self.run_with(library, other, main=main))
+
+    def test_a_function_and_the_kernel_share_the_selected_global(self):
+        main = air.kernel("""%a = call i32 @read()
+%b = load i32, ptr addrspace(2) @made
+%r0 = add i32 %a, %b""", [], ['i32'], """declare i32 @read()
+@made = external addrspace(2) constant i32""")
+        library = """@made = addrspace(2) global i32 0
+define internal void @make() { store i32 44, ptr addrspace(2) @made
+ret void }
+@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @make, ptr null }]
+define i32 @read() { %v = load i32, ptr addrspace(2) @made
+ret i32 %v }"""
+        other = '@made = addrspace(2) constant i32 7'
+        self.assertEqual([88, 88], self.run_with(library, other, main=main))
+        self.assertEqual([51, 51], self.run_with(other, library, main=main))
+
 
 if __name__ == '__main__':
     unittest.main()
