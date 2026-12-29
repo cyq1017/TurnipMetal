@@ -343,6 +343,24 @@ class Builtins(unittest.TestCase):
                 worst = max((abs(g - expected(*row)) / 2.0 ** (max(math.frexp(expected(*row))[1], -125) - 24), row, g) for row, g in zip(zip(*(air.unpack(F, air.pack(F, c)) for c in columns)), got))
                 self.assertLessEqual(worst[0], limit, worst)
 
+    def test_fmod_across_exponents(self):
+        large, tiny = float.fromhex('0x1.fffffep127'), 2.0 ** -149
+        rows = [(2**28, 3), (-2**28, 3), (-2**28, -2), (large, 2**-126), (large, 11 * tiny), (5 * tiny, 2 * tiny), (-tiny, 1), (-1, inf)]
+        invalid = [(1, 0), (inf, 3), (nan, 1), (1, nan)]
+        self.assertBits('fmod.f32', [F, F], F, rows + invalid, [math.fmod(x, y) for x, y in rows] + [nan] * len(invalid), 32)
+        # Gaps of 1, 7, 8 and 253 bits. The shorter reductions must stop changing while the last lane continues.
+        row = ((-9, 2**9, 2**10, large), (7, 7, 7, 11 * tiny))
+        self.check({'fmod.v4f32': ([V4, V4], V4, [row], lambda x, y: tuple(map(math.fmod, x, y)), 0)})
+
+    def test_large_half_turns(self):
+        large = float.fromhex('0x1.fffffep127')
+        rows = [(2**24 - 1,), (2**24,), (2**127,), (-2**127,), (large,), (-large,), (inf,), (-inf,), (nan,)]
+        self.assertBits('sinpi.f32', [F], F, rows, [-0.0, 0.0, 0.0, -0.0, 0.0, -0.0, nan, nan, nan], 32)
+        self.assertBits('cospi.f32', [F], F, rows, [-1.0, 1.0, 1.0, 1.0, 1.0, 1.0, nan, nan, nan], 32)
+        mixed = [((0.5, inf, nan, 1.0),)]
+        self.check({'sinpi.v4f32': ([V4], V4, mixed, lambda x: (1.0, nan, nan, -0.0), 0),
+                    'cospi.v4f32': ([V4], V4, mixed, lambda x: (-0.0, nan, nan, -1.0), 0)})
+
     def test_half_fmod(self):
         # 2050 - 3 * 683 loses one in half. The last quotient exceeds the precision of single.
         columns = [[2050, -2050, -6, 65504, 65504], [3, -3, 2, 0.5, 1029 * 2**-23]]
@@ -361,8 +379,11 @@ class Builtins(unittest.TestCase):
     def test_division_across_exponents(self):
         """By numbers so large that the hardware takes their reciprocal for zero, and so small that a product loses its last places."""
         small, large = 2.0 ** -126, float.fromhex('0x1.fffffep127')
+        # The last three quotients are two subnormal ties and a normal just above a midpoint.
         rows = [(1e38, 2e38), (3e38, -3e38), (2, 2.0 ** 127), (-5, large), (3e38, 1.5), (large, 1), (large, 3), (1, 2.0 ** 126),
-                (small, small), (3 * small, 5 * small), (small, 1), (1, small), (1e-15, 7e-37), (-1, 3e-37)]
+                (small, small), (3 * small, 5 * small), (small, 1), (1, small), (1e-15, 7e-37), (-1, 3e-37),
+                (5, 3 * 2**103), (-5, 3 * 2**126), (1, large), (large, large), (small, 2**-149),
+                (5 * 2**-149, 2), (7 * 2**-149, 2), (0xfffefc, 0xffdf7f)]
         rows = [(single(x), single(y)) for x, y in rows]
         got, = self.evaluate('%r0 = fdiv float %x0, %x1', [F, F], [F], list(zip(*rows)))
         for (x, y), g in zip(rows, got):
