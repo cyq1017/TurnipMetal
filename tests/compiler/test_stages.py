@@ -1098,6 +1098,7 @@ class Patches(unittest.TestCase):
         self.assertEqual([1, 3, 5], [self.segments(quad(n), ODD) for n in (1, 2.5, 5)])
         self.assertEqual([2, 4, 6], [self.segments(quad(n), EVEN) for n in (1, 2.5, 5.5)])
         self.assertEqual(4, self.segments(quad(8), scale=0.5))
+        self.assertEqual(4, self.segments(quad(4), POW2, scale=1.000244140625))  # The scale rounds to 1 in half precision.
         self.assertEqual(6, self.segments(quad(8), most=6.0))
 
     def test_each_edge_has_its_own_factor(self):
