@@ -84,7 +84,8 @@ CASES |= {
     'hypot.f32': ([F, F], F, pairs([0.0, 3.0, -1e30], [0.0, -4.0, 1e30]), math.hypot, 1e-6), 'mad.f32': ([F, F, F], F, [(2.0, 3.0, 4.0)], lambda x, y, z: x * y + z, 0),
     'pown.f32': ([F, I], F, pairs([0.5, 2.0, -3.0], [-2, 0, 3]), math.pow, 1e-5),
     'rootn.f32': ([F, I], F, [(8.0, 3), (-8.0, 3), (4.0, -2), (-4.0, 2)], lambda x, n: math.copysign(abs(x) ** (1 / n), x) if x > 0 or n % 2 else nan, 1e-5),
-    'remainder.f32': ([F, F], F, pairs([5.5, -5.5, 7.0], [2.0, -3.0]), math.remainder, 1e-5),
+    'remainder.f32': ([F, F], F, pairs([5.5, -5.5, 7.0], [2.0, -3.0]) + [(3.5, 0.2), (-3.5, 0.2), (3.5, -0.2), (1.75, 0.7),
+                                                                       (1.5, 1.0), (2.5, 1.0), (1.0, 1.5)], math.remainder, 0),
     'mul24.s.i32': ([I, I], I, [(-300, 7), (4000, 2000)], lambda x, y: x * y, 0), 'mad24.u.i32': ([I, I, I], I, [(300, 7, 5), (4000, 2000, -1)], lambda x, y, z: x * y + z, 0),
     'any_msb.v3i32': (['<3 x i32>'], I, [((0, 1, -1),), ((0, 1, 2),)], lambda x: int(min(x) < 0), 0), 'all_msb.v3i32': (['<3 x i32>'], I, [((-1, 1, -1),), ((-1, -2, -3),)], lambda x: int(max(x) < 0), 0),
     'pow.f32': ([F, F], F, pairs([0.5, 1.0, 2.0, 10.0], [-2.0, 0.0, 0.5, 3.0]) + [(-2.0, 3.0), (-2.0, 2.0), (-2.0, 0.0), (0.0, 2.0)], math.pow, 1e-5),
@@ -401,6 +402,19 @@ class Builtins(unittest.TestCase):
         for name, kind, width in (('round.f32', F, 32), ('round.f16', H, 16)):
             with self.subTest(name):
                 self.assertBits(name, [kind], kind, rows, [-1.0, -0.0, -0.0, 0.0, 0.0, 1.0], width)
+
+    def test_remainder_bits(self):
+        tiny, large = 2.0 ** -149, float.fromhex('0x1.fffffep127')
+        rows = [(0.0, -2.0), (-0.0, 2.0), (-4.0, 2.0), (-3.5, inf), (tiny, large), (3 * tiny, 2 * tiny),
+                (large, 11 * tiny), (large, 2.0 ** 127), (2.0 ** 100, 3.0)]
+        invalid = [(1.0, 0.0), (0.0, -0.0), (inf, 1.0), (-inf, inf), (nan, 1.0), (1.0, nan)]
+        self.assertBits('remainder.f32', [F, F], F, rows + invalid, [math.remainder(x, y) for x, y in rows] + [nan] * len(invalid), 32)
+
+    def test_remainder_mixed_lanes(self):
+        x, y = (3.5, 1.5, -4.0, 2.0 ** 100), (single(0.2), 1.0, 2.0, 3.0)
+        got, = self.evaluate('%r0 = call <4 x float> @air.remainder.v4f32(<4 x float> %x0, <4 x float> %x1)', [V4, V4], [V4], [[x], [y]],
+                             'declare <4 x float> @air.remainder.v4f32(<4 x float>, <4 x float>)')
+        self.assertEqual(air.pack(V4, got), air.pack(V4, [tuple(map(math.remainder, x, y))]))
 
     def test_power_signed_zero_bits(self):
         """Odd powers and odd roots of -0.0 preserve the sign bit without breaking even/fractional cases."""
