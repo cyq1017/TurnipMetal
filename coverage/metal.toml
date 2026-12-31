@@ -59,7 +59,7 @@ apple3 = [
   { name = "Indirect draw and dispatch arguments", status = "tested", cases = ["draw.indirect", "compute.indirect"] },
   { name = "Indirect command buffers (rendering)", status = "partial", cases = ["indirect-commands.draws-from-the-cpu", "indirect-commands.draws-from-the-gpu", "indirect-commands.draws-from-the-pass", "indirect-commands.pipelines-from-the-gpu", "indirect-commands.copies-by-a-kernel", "indirect-commands.pipelines-in-a-range-from-the-gpu"], en = "A shader cannot choose the pipeline together with bound textures, ordered fragments, amplification or patches.", zh = "着色器选定管线时，不能同时使用直接绑定的贴图、光栅顺序、顶点放大或曲面细分。" },
   { name = "Indirect command buffers (compute)", status = "partial", cases = ["indirect-commands.dispatches", "indirect-commands.dispatches-from-the-gpu", "indirect-commands.dispatch-copies-by-a-kernel", "indirect-commands.dispatches-over-regions"], en = "Kernels of commands cannot use an imageblock with an explicit layout or an array of buffers bound directly.", zh = "命令里的计算函数不能用显式布局的 imageblock，也不能用直接绑定的缓冲数组。" },
-  { name = "64-bit integer math", status = "partial", cases = ["arithmetic.integers"], en = "mad_sat of 64-bit integers is refused. Add, multiply and shift are checked, division is not.", zh = "64 位的 mad_sat 不支持。核对过加、乘和移位，没有核对除法。" },
+  { name = "64-bit integer math", status = "tested", cases = ["arithmetic.integers", "arithmetic.integers-64"] },
   { name = "MetalFX spatial upscaling", status = "system", en = "The framework's own shaders.", zh = "系统框架自带着色器。" },
   { name = "Binary archives", status = "tested", cases = ["function.binary-archives", "archives.render", "archives.metal4", "archives.script"] },
 ]

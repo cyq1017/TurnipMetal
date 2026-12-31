@@ -31,7 +31,7 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | 家族 | ✅ | 🔵 | 🟡 | ⬜ | ⛔ | ⚙️ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Apple 2 | 19 | 7 | 1 | 1 | 0 | 2 |
-| Apple 3 | 13 | 1 | 4 | 0 | 0 | 1 |
+| Apple 3 | 14 | 1 | 3 | 0 | 0 | 1 |
 | Apple 4 | 7 | 3 | 2 | 0 | 0 | 0 |
 | Apple 5 | 5 | 1 | 2 | 0 | 0 | 1 |
 | Apple 6 | 8 | 4 | 6 | 2 | 0 | 0 |
@@ -40,7 +40,7 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Apple 9 | 6 | 1 | 1 | 3 | 0 | 1 |
 | Apple 10 | 0 | 4 | 1 | 2 | 0 | 0 |
 | Apple 11 | 0 | 0 | 0 | 2 | 2 | 0 |
-| **合计** | **80** | **25** | **21** | **13** | **2** | **6** |
+| **合计** | **81** | **25** | **20** | **13** | **2** | **6** |
 
 ### Apple 2
 
@@ -85,7 +85,6 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Extended range pixel formats | 🟡 | XR 贴图不能 gather、比较采样、由着色器写入、用作立方体贴图或在顶点函数里使用，也不能经参数编码器设置；BGR10_XR 有几种混合因子不支持。 | | `surface.extended-range`、`surface.drawing-an-extended-range`、`texture.cpu-extended-range`、`texture.formats-render`、`texture.formats-attachment` |
 | Indirect command buffers (rendering) | 🟡 | 着色器选定管线时，不能同时使用直接绑定的贴图、光栅顺序、顶点放大或曲面细分。 | | `indirect-commands.draws-from-the-cpu`、`indirect-commands.draws-from-the-gpu`、`indirect-commands.draws-from-the-pass`、`indirect-commands.pipelines-from-the-gpu`、`indirect-commands.copies-by-a-kernel`、`indirect-commands.pipelines-in-a-range-from-the-gpu` |
 | Indirect command buffers (compute) | 🟡 | 命令里的计算函数不能用显式布局的 imageblock，也不能用直接绑定的缓冲数组。 | | `indirect-commands.dispatches`、`indirect-commands.dispatches-from-the-gpu`、`indirect-commands.dispatch-copies-by-a-kernel`、`indirect-commands.dispatches-over-regions` |
-| 64-bit integer math | 🟡 | 64 位的 mad_sat 不支持。核对过加、乘和移位，没有核对除法。 | | `arithmetic.integers` |
 | MSAA depth resolve | ✅ | | | `msaa.depth-and-stencil-resolve`、`depth-stencil.resolves-apart` |
 | Array of textures (read) | ✅ | | | `arguments.every-slot`、`arguments.pointers-to-an-array-of-textures`、`arguments.textures-and-samplers` |
 | Array of samplers | ✅ | | | `arguments.pointers-to-an-array-of-textures`、`arguments.textures-and-samplers` |
@@ -98,6 +97,7 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Tessellation | ✅ | | | `tessellation.patches-without-holes`、`tessellation.triangles-and-culling`、`tessellation.factors-from-a-kernel`、`tessellation.where-the-vertices-are`、`tessellation.the-number-of-control-points` |
 | Read/write buffers in functions | ✅ | | | `fragment.discard-and-writes`、`fragment.vertex-only`、`compute.atomics` |
 | Indirect draw and dispatch arguments | ✅ | | | `draw.indirect`、`compute.indirect` |
+| 64-bit integer math | ✅ | | | `arithmetic.integers`、`arithmetic.integers-64` |
 | MetalFX spatial upscaling | ⚙️ | 系统框架自带着色器。 | | |
 | Binary archives | ✅ | | | `function.binary-archives`、`archives.render`、`archives.metal4`、`archives.script` |
 

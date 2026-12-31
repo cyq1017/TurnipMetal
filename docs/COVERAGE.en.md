@@ -31,7 +31,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Family | ✅ | 🔵 | 🟡 | ⬜ | ⛔ | ⚙️ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Apple 2 | 19 | 7 | 1 | 1 | 0 | 2 |
-| Apple 3 | 13 | 1 | 4 | 0 | 0 | 1 |
+| Apple 3 | 14 | 1 | 3 | 0 | 0 | 1 |
 | Apple 4 | 7 | 3 | 2 | 0 | 0 | 0 |
 | Apple 5 | 5 | 1 | 2 | 0 | 0 | 1 |
 | Apple 6 | 8 | 4 | 6 | 2 | 0 | 0 |
@@ -40,7 +40,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Apple 9 | 6 | 1 | 1 | 3 | 0 | 1 |
 | Apple 10 | 0 | 4 | 1 | 2 | 0 | 0 |
 | Apple 11 | 0 | 0 | 0 | 2 | 2 | 0 |
-| **All** | **80** | **25** | **21** | **13** | **2** | **6** |
+| **All** | **81** | **25** | **20** | **13** | **2** | **6** |
 
 ### Apple 2
 
@@ -85,7 +85,6 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Extended range pixel formats | 🟡 | XR textures cannot be gathered, compared, written by shaders, used as cubes or in vertex functions, nor set by an argument encoder; some blend factors are refused for BGR10_XR. | | `surface.extended-range`, `surface.drawing-an-extended-range`, `texture.cpu-extended-range`, `texture.formats-render`, `texture.formats-attachment` |
 | Indirect command buffers (rendering) | 🟡 | A shader cannot choose the pipeline together with bound textures, ordered fragments, amplification or patches. | | `indirect-commands.draws-from-the-cpu`, `indirect-commands.draws-from-the-gpu`, `indirect-commands.draws-from-the-pass`, `indirect-commands.pipelines-from-the-gpu`, `indirect-commands.copies-by-a-kernel`, `indirect-commands.pipelines-in-a-range-from-the-gpu` |
 | Indirect command buffers (compute) | 🟡 | Kernels of commands cannot use an imageblock with an explicit layout or an array of buffers bound directly. | | `indirect-commands.dispatches`, `indirect-commands.dispatches-from-the-gpu`, `indirect-commands.dispatch-copies-by-a-kernel`, `indirect-commands.dispatches-over-regions` |
-| 64-bit integer math | 🟡 | mad_sat of 64-bit integers is refused. Add, multiply and shift are checked, division is not. | | `arithmetic.integers` |
 | MSAA depth resolve | ✅ | | | `msaa.depth-and-stencil-resolve`, `depth-stencil.resolves-apart` |
 | Array of textures (read) | ✅ | | | `arguments.every-slot`, `arguments.pointers-to-an-array-of-textures`, `arguments.textures-and-samplers` |
 | Array of samplers | ✅ | | | `arguments.pointers-to-an-array-of-textures`, `arguments.textures-and-samplers` |
@@ -98,6 +97,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Tessellation | ✅ | | | `tessellation.patches-without-holes`, `tessellation.triangles-and-culling`, `tessellation.factors-from-a-kernel`, `tessellation.where-the-vertices-are`, `tessellation.the-number-of-control-points` |
 | Read/write buffers in functions | ✅ | | | `fragment.discard-and-writes`, `fragment.vertex-only`, `compute.atomics` |
 | Indirect draw and dispatch arguments | ✅ | | | `draw.indirect`, `compute.indirect` |
+| 64-bit integer math | ✅ | | | `arithmetic.integers`, `arithmetic.integers-64` |
 | MetalFX spatial upscaling | ⚙️ | The framework's own shaders. | | |
 | Binary archives | ✅ | | | `function.binary-archives`, `archives.render`, `archives.metal4`, `archives.script` |
 

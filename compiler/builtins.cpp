@@ -269,7 +269,24 @@ nir_def *insertBits(nir_builder *b, nir_def **x) {
 }
 nir_def *multiplyAddSaturating(nir_builder *b, nir_def **x, bool isSigned) {
     const unsigned size = x[0]->bit_size;
-    if (size > 32) throw Refusal("The function mad_sat is not supported for 64-bit integers");
+    if (size == 64) {
+        nir_def *pLo = nir_imul(b, x[0], x[1]);
+        nir_def *sLo = nir_iadd(b, pLo, x[2]);
+        nir_def *carry = nir_ult(b, sLo, pLo);
+        if (!isSigned) {
+            nir_def *pHi = nir_umul_high(b, x[0], x[1]);
+            nir_def *overflow = nir_ior(b, nir_ine_imm(b, pHi, 0), carry);
+            return nir_bcsel(b, overflow, nir_imm_int64(b, ~uint64_t(0)), sLo);
+        }
+        nir_def *pHi = nir_imul_high(b, x[0], x[1]);
+        nir_def *cHi = nir_ishr_imm(b, x[2], 63);
+        nir_def *sHi = nir_iadd(b, nir_iadd(b, pHi, cHi), nir_b2i64(b, carry));
+        nir_def *signLo = nir_ishr_imm(b, sLo, 63);
+        nir_def *high = nir_ilt(b, signLo, sHi);
+        nir_def *low = nir_ilt(b, sHi, signLo);
+        nir_def *clamped = nir_bcsel(b, low, nir_imm_int64(b, INT64_MIN), sLo);
+        return nir_bcsel(b, high, nir_imm_int64(b, INT64_MAX), clamped);
+    }
     nir_def *wide[3];
     for (int i = 0; i < 3; ++i) wide[i] = isSigned ? nir_i2i64(b, x[i]) : nir_u2u64(b, x[i]);
     nir_def *sum = nir_iadd(b, nir_imul(b, wide[0], wide[1]), wide[2]);

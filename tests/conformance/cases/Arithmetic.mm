@@ -303,3 +303,77 @@ kernel void run(device uint *out [[buffer(0)]], uint at [[thread_position_in_gri
         require(contents<uint32_t>(out)[at] == total, @"thread %u has %u, not %u", at, contents<uint32_t>(out)[at], total);
     }
 }
+
+CASE("arithmetic.integers-64") {
+    // 64-bit signed and unsigned mad_sat (including 128-bit intermediate overflow/recovery), division, and remainder.
+    struct Row {
+        uint64_t a, b, c;
+        uint64_t umad, smad, udiv, urem, sdiv, srem;
+    };
+    static_assert(sizeof(Row) == 72);
+    const uint64_t umax = ~uint64_t(0);
+    const int64_t imax = INT64_MAX, imin = INT64_MIN;
+    struct Triple {
+        uint64_t a, b, c;
+    };
+    const Triple cases[] = {
+        {0, 0, 0},
+        {umax, 0, umax},
+        {umax, 1, 0},
+        {umax, 1, 1},
+        {umax, 2, 0},
+        {1ull << 32, 1ull << 32, 0},
+        {uint64_t(imin), uint64_t(-1), 0},
+        {uint64_t(imin), uint64_t(-1), uint64_t(-1)},
+        {uint64_t(imin), 1, 0},
+        {uint64_t(imin), 1, uint64_t(-1)},
+        {uint64_t(imax), 2, uint64_t(-imax)},
+        {uint64_t(imax), 2, uint64_t(-imax + 1)},
+        {uint64_t(imin), 2, uint64_t(imax)},
+        {uint64_t(imin), 2, uint64_t(imax) + 1},
+        {0x123456789abcdef0ull, 7, 13},
+        {0xfedcba9876543210ull, 0x100000001ull, 0x55},
+        {uint64_t(-123456789012345ll), 17, uint64_t(-99)},
+        {uint64_t(-123456789012345ll), uint64_t(-17), 99},
+    };
+    const uint32_t count = uint32_t(std::size(cases));
+    std::vector<Row> init(count);
+    for (uint32_t i = 0; i < count; i++) init[i] = {cases[i].a, cases[i].b, cases[i].c, 0, 0, 0, 0, 0, 0};
+    id<MTLBuffer> buf = buffer(init);
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+struct Row {
+    ulong a, b, c;
+    ulong umad, smad, udiv, urem, sdiv, srem;
+};
+kernel void run(device Row *rows [[buffer(0)]], uint id [[thread_position_in_grid]]) {
+    device Row &r = rows[id];
+    r.umad = madsat(r.a, r.b, r.c);
+    r.smad = as_type<ulong>(madsat(as_type<long>(r.a), as_type<long>(r.b), as_type<long>(r.c)));
+    ulong d = r.b ? r.b : 1ul;
+    r.udiv = r.a / d;
+    r.urem = r.a % d;
+    long sa = as_type<long>(r.a), sb = as_type<long>(r.b);
+    long sd = (sb && !(sa == (-9223372036854775807l - 1l) && sb == -1l)) ? sb : 1l;
+    r.sdiv = as_type<ulong>(sa / sd);
+    r.srem = as_type<ulong>(sa % sd);
+}
+)metal");
+    dispatch(state, MTLSizeMake(count, 1, 1), ^(id<MTLComputeCommandEncoder> encoder) { [encoder setBuffer:buf offset:0 atIndex:0]; });
+    const Row *got = contents<Row>(buf);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint64_t a = cases[i].a, b = cases[i].b, c = cases[i].c;
+        const __uint128_t up = __uint128_t(a) * b + c;
+        const uint64_t wantUmad = up > umax ? umax : uint64_t(up);
+        const __int128_t sp = __int128_t(int64_t(a)) * __int128_t(int64_t(b)) + __int128_t(int64_t(c));
+        const uint64_t wantSmad = sp > imax ? uint64_t(imax) : (sp < imin ? uint64_t(imin) : uint64_t(int64_t(sp)));
+        const uint64_t d = b ? b : 1ull;
+        const int64_t sa = int64_t(a), sb = int64_t(b);
+        const int64_t sd = (sb && !(sa == imin && sb == -1)) ? sb : 1;
+        require(got[i].umad == wantUmad, @"row %u umad got 0x%llx, want 0x%llx", i, got[i].umad, wantUmad);
+        require(got[i].smad == wantSmad, @"row %u smad got 0x%llx, want 0x%llx", i, got[i].smad, wantSmad);
+        require(got[i].udiv == a / d, @"row %u udiv got 0x%llx, want 0x%llx", i, got[i].udiv, a / d);
+        require(got[i].urem == a % d, @"row %u urem got 0x%llx, want 0x%llx", i, got[i].urem, a % d);
+        require(got[i].sdiv == uint64_t(sa / sd), @"row %u sdiv got 0x%llx, want 0x%llx", i, got[i].sdiv, uint64_t(sa / sd));
+        require(got[i].srem == uint64_t(sa % sd), @"row %u srem got 0x%llx, want 0x%llx", i, got[i].srem, uint64_t(sa % sd));
+    }
+}
