@@ -742,7 +742,7 @@ ret i1 %r }
             return f'call {t} @air.{name}_intersection_query{tags}({", ".join(["ptr %q"] * (name != "allocate") + ([values] if values else []))})\n'
         reads = [('get_committed_intersection_type', 'i32'), ('get_committed_distance', 'float'), ('get_committed_primitive_id', 'i32'), ('get_committed_geometry_id', 'i32'),
                  ('get_committed_instance_count', 'i8'), ('get_committed_triangle_barycentric_coord', '<2 x float>'), ('is_committed_triangle_front_facing', 'i1')]
-        for levels, mask in ((3, 1), (2, 3)):
+        for levels, mask in ((3, 1), (2, 3), (1, 3)):
             depths = set()
             for _ in range(3):
                 declared.clear()
@@ -755,8 +755,11 @@ ret i1 %r }
                     body += f'%m{k} = {call(matrix, f"get_committed_{name}_transform")}' + ''.join(f'%r{7 + 4 * k + i} = extractvalue {matrix} %m{k}, {i}\n' for i in range(4))
                 for n in range(2 * self.MOST):
                     body += f'%r{15 + n} = {call("i32", "get_committed_" + "user_" * (n // self.MOST) + "instance_id", "i32", f"i32 {n % self.MOST}")}'
-                scene, rays = self.scene(rng), aim(rng, 120)
-                depths |= self.compare(list(self.models(scene, mask, levels)), rays, run(body, '\n'.join(dict.fromkeys(declared)), self.OUTPUTS, scene, rays))
+                scene, rays = self.scene(rng), [*aim(rng, 120), Ray((0, 0, 0), (0, 0, 0))]
+                got = run(body, '\n'.join(dict.fromkeys(declared)), self.OUTPUTS, scene, rays)
+                self.assertEqual({0}, {g[4] for g in got if not g[0]})
+                self.assertEqual({0}, {v for g in got if not g[0] for v in g[15:]})
+                depths |= self.compare(list(self.models(scene, mask, levels)), rays, got)
             self.assertIn(levels, depths)
 
 
@@ -839,6 +842,42 @@ call void @air.deallocate_intersection_query.triangle_data(ptr %q)"""
                     self.assertAlmostEqual(taken[0][1], g[6][0], delta=2e-3)
                     self.assertAlmostEqual(taken[0][2], g[6][1], delta=2e-3)
             self.assertGreater(checked, 300)
+
+    def test_a_motion_query_resets(self):
+        rng = random.Random(16)
+        primitives = Structure([cloud(rng, 24, 1)], rng=rng)
+        instanced = Structure(instances=[(primitives, placed(rng, 0.7, 1), 0, 1, 77)], rng=rng)
+        rays = aim(rng, 100)
+        for tags, scene, has_instances in (('.primitive_motion.triangle_data', primitives, False),
+                                           ('.instance_motion.instancing.triangle_data', instanced, True)):
+            with self.subTest(tags):
+                reset_types = f'ptr, {F3}, {F3}, float, float, ptr addrspace(1), ' + ('i32, ' if has_instances else '') + f'float, {"i32, " * 9}' + ('i1, ' if has_instances else '') + 'i1'
+                reset_args = f'ptr %q, {F3} %x0, {F3} %x1, float %x2, float %x3, ptr addrspace(1) %scene, ' + ('i32 -1, ' if has_instances else '') + f'float 0.5, {parameters(instanced=has_instances)}'
+                declarations = f"""declare ptr @air.allocate_intersection_query{tags}()
+declare void @air.deallocate_intersection_query{tags}(ptr)
+declare void @air.reset_intersection_query{tags}({reset_types})
+declare i1 @air.next_intersection_query{tags}(ptr)
+declare i32 @air.get_committed_intersection_type_intersection_query{tags}(ptr)
+declare float @air.get_committed_distance_intersection_query{tags}(ptr)
+declare i32 @air.get_committed_primitive_id_intersection_query{tags}(ptr)"""
+                body = f"""%q = call ptr @air.allocate_intersection_query{tags}()
+call void @air.reset_intersection_query{tags}({reset_args})
+%more = call i1 @air.next_intersection_query{tags}(ptr %q)
+%r0 = call i32 @air.get_committed_intersection_type_intersection_query{tags}(ptr %q)
+%r1 = call float @air.get_committed_distance_intersection_query{tags}(ptr %q)
+%r2 = call i32 @air.get_committed_primitive_id_intersection_query{tags}(ptr %q)
+call void @air.deallocate_intersection_query{tags}(ptr %q)"""
+                got = run(body, declarations, ['i32', 'float', 'i32'], scene, rays)
+                hits = 0
+                for ray, (kind, dist, prim) in zip(rays, got):
+                    want, unsure = nearest(scene, ray)
+                    if unsure: continue
+                    self.assertEqual(bool(want), kind == 1)
+                    if want:
+                        hits += 1
+                        self.assertEqual(want[3], prim)
+                        self.assertAlmostEqual(want[0], dist, delta=2e-3)
+                self.assertGreater(hits, 20)
 
 
 if __name__ == '__main__':

@@ -342,7 +342,7 @@ struct RayTracing {
         if (what == "deallocate") return {};
         nir_def *query = c.def(0);
         if (what == "reset") {
-            const unsigned parameters = 6 + instancing;
+            const unsigned parameters = 6 + instancing + motion;
             if (c.count() != parameters + Parameters + instancing + 1) c.refuse("has a form that is not supported");
             unsigned at = 1;
             return initialize(query, at, parameters), Value{};
@@ -377,29 +377,31 @@ struct RayTracing {
     // WHAT the names of both say after their verbs.
     Value member(nir_def *query, StringRef what, bool committed) const {
         auto *result = c.call.getType();
-        if (levels && (what == "instance_id" || what == "user_instance_id") && c.count() == 2) {
-            auto *asked = nir_local_variable_create(b->impl, glsl_uint_type(), "id");
-            nir_store_var(b, asked, nir_imm_int(b, 0), 1);
-            eachId(query, committed, what != "instance_id", [&](nir_def *level, nir_def *id) {
-                nir_store_var(b, asked, nir_bcsel(b, nir_ieq(b, level, nir_u2u32(b, c.def(1))), id, nir_load_var(b, asked)), 1);
-            });
-            return {nir_load_var(b, asked)};
-        }
         static constexpr struct { const char *name; nir_ray_query_value value; uint8_t lanes, bits; } values[] = {
             {"distance", nir_ray_query_value_intersection_t, 1, 32}, {"triangle_distance", nir_ray_query_value_intersection_t, 1, 32},
             {"primitive_id", nir_ray_query_value_intersection_primitive_index, 1, 32}, {"geometry_id", nir_ray_query_value_intersection_geometry_index, 1, 32},
-            {"instance_id", nir_ray_query_value_intersection_instance_id, 1, 32}, {"instance_count", nir_ray_query_value_intersection_instance_count, 1, 32},
+            {"instance_id", nir_ray_query_value_intersection_instance_id, 1, 32},
             {"triangle_barycentric_coord", nir_ray_query_value_intersection_barycentrics, 2, 32},
             {"triangle_front_facing", nir_ray_query_value_intersection_front_face, 1, 1}, {"ray_origin", nir_ray_query_value_intersection_object_ray_origin, 3, 32},
             {"ray_direction", nir_ray_query_value_intersection_object_ray_direction, 3, 32}};
-        for (auto &v : values)
-            if (what == v.name) return {t.fit(value(query, v.value, committed, v.lanes, v.bits), result)};
+        if (!(levels && c.count() == 2))
+            for (auto &v : values)
+                if (what == v.name) return {t.fit(value(query, v.value, committed, v.lanes, v.bits), result)};
         if (what == "intersection_type") return {type(query, committed)};
         if (what == "non_opaque_bounding_box") return {nir_inot(b, value(query, nir_ray_query_value_intersection_candidate_aabb_opaque, false, 1, 1))};
         if (what == "curve_parameter") return t.zero(result);
 
         // The rest lies in the structure, where a function may look before it knows of a hit.
         auto load = [&]() -> Value {
+            if (what == "instance_count") return {t.fit(value(query, nir_ray_query_value_intersection_instance_count, committed), result)};
+            if (levels && (what == "instance_id" || what == "user_instance_id") && c.count() == 2) {
+                auto *asked = nir_local_variable_create(b->impl, glsl_uint_type(), "id");
+                nir_store_var(b, asked, nir_imm_int(b, 0), 1);
+                eachId(query, committed, what != "instance_id", [&](nir_def *level, nir_def *id) {
+                    nir_store_var(b, asked, nir_bcsel(b, nir_ieq(b, level, nir_u2u32(b, c.def(1))), id, nir_load_var(b, asked)), 1);
+                });
+                return {nir_load_var(b, asked)};
+            }
             if (what == "object_to_world_transform") return {nullptr, matrix(query, true, committed)};
             if (what == "world_to_object_transform") return {nullptr, matrix(query, false, committed)};
             if (what == "user_instance_id") return {value(query, nir_ray_query_value_intersection_instance_custom_index, committed)};
