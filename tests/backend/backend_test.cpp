@@ -3,6 +3,7 @@
 // streams tell the GPU.
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -315,6 +316,19 @@ static void equalSamplersShareASlot() {
     CHECK(reserveSampler(device, linear(3)) == a);     // with no user left the slot is anyone's
     releaseSlot(device, a);
     releaseSlot(device, c);
+
+    const uint32_t negZero = reserveSampler(device, linear(-0.0f)), posZero = reserveSampler(device, linear(0.0f));
+    CHECK(negZero && negZero == posZero);
+    releaseSlot(device, negZero);
+    releaseSlot(device, posZero);
+
+    shader::SamplerState nanLod = linear(NAN);
+    nanLod.lodMin = NAN;
+    nanLod.lodBias = NAN;
+    const uint32_t n1 = reserveSampler(device, nanLod), n2 = reserveSampler(device, nanLod);
+    CHECK(n1 && n1 == n2);
+    releaseSlot(device, n1);
+    releaseSlot(device, n2);
 }
 
 static uint64_t heapBase(const fake::Job &job, uint32_t base) {
@@ -525,6 +539,7 @@ static void aPoolIsAsLongAsItsSlotsLieApart(Queue *queue) {
     CHECK(pool && (after < pool || after >= pool + count * (1 + maxLevels)));
     writeTexture(device, texture, target.view, levels);
     copyTexture(device, {texture, 1}, {pool + count - 1, count}, 2);
+    copyTexture(device, {pool + count - 1, count}, {pool + count - 1, count}, 2);
     copyTexture(device, {pool + count - 1, count}, {after, 1}, 1);
     VkPipeline kernel = compute("kernel");
     const auto used = [&] {
