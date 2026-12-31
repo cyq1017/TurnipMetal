@@ -2289,6 +2289,14 @@ static void aClosedQueueFinishesItsJobs() {
     allocation(500);
     CHECK(fake::calls[GpuMethodClose] == recycled + 1);
     fake::finishAtOnce(true);
+
+    Queue *done = makeQueue(device);
+    VkCommandBuffer finished = commands();
+    CHECK(run(done, finished));
+    recycle(device, finished);
+    const unsigned closed = fake::calls[GpuMethodClose];
+    freeQueue(device, done);
+    CHECK(fake::calls[GpuMethodClose] == closed + 1);
 }
 
 static void aCommandBufferIsUsedAgain(Queue *queue) {
