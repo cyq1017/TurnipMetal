@@ -71,7 +71,7 @@ NSData *dynamicLibraries(id<MTLFunction> function, MTLLinkedFunctions *linked, N
 
 uint64_t newOrigin() {
     static std::atomic<uint64_t> last = 1;
-    return last += 2;
+    return last += 5;
 }
 
 @implementation AdrenoBinaryFunction
@@ -121,12 +121,27 @@ NSArray<id<MTLFunction>> *sourcesOf(NSArray<id<MTL4BinaryFunction>> *functions) 
 
 @implementation AdrenoRenderPipeline (LinkedFunctions)
 
-- (uint64_t)originOf:(MTLRenderStages)stage __attribute__((objc_direct)) { return _origin + (stage == MTLRenderStageFragment); }
+- (uint64_t)originOf:(MTLRenderStages)stage __attribute__((objc_direct)) {
+    switch (stage) {
+    case MTLRenderStageVertex: return _origin;
+    case MTLRenderStageFragment: return _origin + 1;
+    case MTLRenderStageTile: return _origin + 2;
+    case MTLRenderStageObject: return _origin + 3;
+    case MTLRenderStageMesh: return _origin + 4;
+    default: return _origin;
+    }
+}
 
 - (id<MTLFunctionHandle>)functionHandleWithName:(NSString *)name stage:(MTLRenderStages)stage {
-    MTLLinkedFunctions *linked = stage == MTLRenderStageTile     ? _tileDescriptor.linkedFunctions
-                                 : stage == MTLRenderStageVertex ? _descriptor.vertexLinkedFunctions
-                                                                 : _descriptor.fragmentLinkedFunctions;
+    MTLLinkedFunctions *linked = nil;
+    switch (stage) {
+    case MTLRenderStageVertex: linked = _descriptor.vertexLinkedFunctions; break;
+    case MTLRenderStageFragment: linked = _descriptor.fragmentLinkedFunctions; break;
+    case MTLRenderStageTile: linked = _tileDescriptor.linkedFunctions; break;
+    case MTLRenderStageObject: linked = _descriptor.objectLinkedFunctions; break;
+    case MTLRenderStageMesh: linked = _descriptor.meshLinkedFunctions; break;
+    default: break;
+    }
     return handleOf(name, linked, [self originOf:stage], _device);
 }
 - (id<MTLFunctionHandle>)functionHandleWithFunction:(id<MTLFunction>)function stage:(MTLRenderStages)stage {

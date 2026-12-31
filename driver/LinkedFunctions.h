@@ -26,7 +26,7 @@ MTLTileRenderPipelineDescriptor *linkedFromSource(MTLTileRenderPipelineDescripto
 NSData *_Nullable dynamicLibraries(id<MTLFunction> _Nullable function, MTLLinkedFunctions *_Nullable linked,
                                    NSArray<id<MTLDynamicLibrary>> *_Nullable preloaded);
 
-uint64_t newOrigin();                                  // of a pipeline's kernel or vertex function; the next one is its fragment function's
+uint64_t newOrigin();                                  // of a pipeline's stages, five apart
 
 @interface AdrenoComputePipeline (LinkedFunctions)
 @end

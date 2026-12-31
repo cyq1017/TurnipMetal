@@ -225,6 +225,71 @@ fragment float4 f(Out in [[stage_in]], visible_function_table<float(uint)> table
     expectPixels(image, @"called by a vertex and a fragment", ^Color(int x, int y) {
         return {15, x % 2 ? float(y) / 2 : float(y * y), float(x) / 2, 1};
     });
+
+    // Object and mesh stages keep their own linked functions and table origins separate from fragment and from each other.
+    id<MTLLibrary> meshFunctions = library(@R"metal(
+struct MeshOut { float4 position [[position]]; float value [[user(value)]]; };
+struct MeshIn { float value [[user(value)]]; };
+struct TableArg { visible_function_table<float(uint)> table [[id(0)]]; };
+[[visible]] float object_add(uint x) { return float(x) + 10; }
+[[visible]] float mesh_mul(uint x) { return float(x) * 3; }
+[[visible]] float frag_inc(uint x) { return float(x) + 1; }
+[[object]] void obj(object_data float &payload [[payload]], mesh_grid_properties grid, constant TableArg &arg [[buffer(0)]]) {
+    payload = arg.table[0](5);
+    grid.set_threadgroups_per_grid(uint3(1, 1, 1));
+}
+[[mesh]] void msh(mesh<MeshOut, void, 3, 1, topology::triangle> out, const object_data float &payload [[payload]],
+                  constant TableArg &arg [[buffer(0)]]) {
+    out.set_primitive_count(1);
+    float combined = payload + arg.table[0](4);
+    for (uint i = 0; i < 3; i++) {
+        out.set_vertex(i, MeshOut{cover(i), combined});
+        out.set_index(i, i);
+    }
+}
+fragment float4 mfrag(MeshIn in [[stage_in]], visible_function_table<float(uint)> table [[buffer(0)]]) {
+    return float4(in.value, table[0](2), 0, 1);
+}
+)metal");
+    id<MTLFunction> objFn = function(meshFunctions, @"object_add"), meshFn = function(meshFunctions, @"mesh_mul"),
+                    fragFn = function(meshFunctions, @"frag_inc");
+    MTLMeshRenderPipelineDescriptor *meshDescriptor = [MTLMeshRenderPipelineDescriptor new];
+    meshDescriptor.objectFunction = function(meshFunctions, @"obj");
+    meshDescriptor.meshFunction = function(meshFunctions, @"msh");
+    meshDescriptor.fragmentFunction = function(meshFunctions, @"mfrag");
+    meshDescriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
+    meshDescriptor.objectLinkedFunctions = linking(@[objFn]);
+    meshDescriptor.meshLinkedFunctions = linking(@[meshFn]);
+    meshDescriptor.fragmentLinkedFunctions = linking(@[fragFn]);
+    NSError *meshError;
+    id<MTLRenderPipelineState> meshState = [device newRenderPipelineStateWithMeshDescriptor:meshDescriptor options:MTLPipelineOptionNone
+                                                                                 reflection:nil error:&meshError];
+    require(meshState, @"no mesh pipeline: %@", meshError.localizedDescription);
+    expect(![meshState functionHandleWithFunction:meshFn stage:MTLRenderStageObject], @"mesh function leaked to object stage");
+    expect(![meshState functionHandleWithFunction:objFn stage:MTLRenderStageMesh], @"object function leaked to mesh stage");
+    auto meshTableIn = [&](MTLRenderStages stage, NSArray<id<MTLFunction>> *all) {
+        id<MTLVisibleFunctionTable> table = [meshState newVisibleFunctionTableWithDescriptor:places(all.count) stage:stage];
+        require(table, @"no mesh table for stage %lu", stage);
+        for (NSUInteger i = 0; i < all.count; i++) set(table, i, [meshState functionHandleWithFunction:all[i] stage:stage]);
+        return table;
+    };
+    id<MTLVisibleFunctionTable> inObject = meshTableIn(MTLRenderStageObject, @[objFn]);
+    id<MTLVisibleFunctionTable> inMesh = meshTableIn(MTLRenderStageMesh, @[meshFn]);
+    id<MTLVisibleFunctionTable> inMeshFrag = meshTableIn(MTLRenderStageFragment, @[fragFn]);
+    id<MTLBuffer> objectArg = buffer(std::vector<uint64_t>{inObject.gpuResourceID._impl});
+    id<MTLBuffer> meshArg = buffer(std::vector<uint64_t>{inMesh.gpuResourceID._impl});
+    id<MTLTexture> meshImage = target(16, 16);
+    render(passTo(meshImage), ^(id<MTLRenderCommandEncoder> encoder) {
+        [encoder setRenderPipelineState:meshState];
+        [encoder setObjectBuffer:objectArg offset:0 atIndex:0];
+        [encoder setMeshBuffer:meshArg offset:0 atIndex:0];
+        [encoder useResource:inObject usage:MTLResourceUsageRead stages:MTLRenderStageObject];
+        [encoder useResource:inMesh usage:MTLResourceUsageRead stages:MTLRenderStageMesh];
+        [encoder setFragmentVisibleFunctionTable:inMeshFrag atBufferIndex:0];
+        [encoder drawMeshThreadgroups:MTLSizeMake(1, 1, 1) threadsPerObjectThreadgroup:MTLSizeMake(1, 1, 1)
+             threadsPerMeshThreadgroup:MTLSizeMake(1, 1, 1)];
+    });
+    expectPixels(meshImage, @"called by object, mesh and fragment", ^Color(int, int) { return {27, 3, 0, 1}; });
 }
 
 CASE("function.recursion-through-a-table") {
