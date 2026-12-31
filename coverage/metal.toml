@@ -21,12 +21,12 @@ apple2 = [
   { name = "Depth-16 pixel format", status = "tested", cases = ["depth.formats"] },
   { name = "Linear textures", status = "tested", cases = ["texture.of-a-buffer"] },
   { name = "Stencil texture views", status = "tested", cases = ["stencil.two-sides-and-sampling"] },
-  { name = "Sampler maximum anisotropy", status = "untested", en = "No case sets maxAnisotropy.", zh = "没有用例设置 maxAnisotropy。" },
+  { name = "Sampler maximum anisotropy", status = "tested", cases = ["sampler.anisotropy"] },
   { name = "Sampler LOD clamp", status = "tested", cases = ["sampler.levels"] },
-  { name = "16-bit unsigned integer coordinates", status = "untested", en = "No case reads or writes a texture at ushort coordinates.", zh = "没有用例用 ushort 坐标读写贴图。" },
+  { name = "16-bit unsigned integer coordinates", status = "tested", cases = ["sampler.ushort-coordinates"] },
   { name = "Memoryless render targets", status = "tested", cases = ["pass.memoryless", "depth-stencil.two-memoryless", "tile.memoryless"] },
   { name = "Dual-source blending", status = "tested", cases = ["blend.factors-unorm", "blend.factors-float"] },
-  { name = "MSAA blits", status = "untested", en = "No case copies between multisampled textures.", zh = "没有用例在多重采样贴图之间复制。" },
+  { name = "MSAA blits", status = "tested", cases = ["msaa.blit-copy"] },
   { name = "Programmable sample positions", status = "tested", cases = ["msaa.positions-of-the-program", "msaa.interpolants"] },
   { name = "Deferred store action", status = "tested", cases = ["pass.store-action-given-late"] },
   { name = "Resource heaps", status = "tested", cases = ["heap.automatic", "heap.aliases-share-memory", "heap.use-and-fences", "heap.of-one-resource"] },
@@ -39,7 +39,7 @@ apple2 = [
   { name = "Placement heap", status = "tested", cases = ["heap.placement", "heap.aliases-share-memory"] },
   { name = "Fast resource loading", status = "untested", en = "No case loads a file.", zh = "没有用例加载文件。" },
   { name = "Depth sample compare bias and gradient", status = "untested", en = "Comparisons are checked at a given level only, not with a bias or gradient.", zh = "比较采样只核对过指定层级，没有核对偏移和梯度。" },
-  { name = "Nonprivate depth stencil textures", status = "untested", en = "Every depth texture of the cases is private or memoryless.", zh = "用例里的深度贴图都是 private 或 memoryless。" },
+  { name = "Nonprivate depth stencil textures", status = "tested", cases = ["depth-stencil.nonprivate"] },
 ]
 
 apple3 = [
@@ -84,7 +84,7 @@ apple5 = [
   { name = "Indirect tessellation arguments", status = "tested", cases = ["tessellation.patches-counted-by-the-gpu"] },
   { name = "Tessellation in indirect command buffers", status = "partial", cases = ["indirect-commands.patches"], en = "A shader cannot choose a pipeline of patches for a command, and strides left open are refused.", zh = "着色器不能为命令选择曲面细分管线，步长留空的管线也不行。" },
   { name = "Multiple viewports", status = "tested", cases = ["raster.viewport-array"] },
-  { name = "Stencil feedback", status = "untested", en = "No case returns [[stencil]] from a fragment function.", zh = "没有用例从片元函数返回 [[stencil]]。" },
+  { name = "Stencil feedback", status = "tested", cases = ["stencil.feedback"] },
   { name = "Stencil resolve", status = "tested", cases = ["msaa.depth-and-stencil-resolve", "depth-stencil.resolves-apart"] },
   { name = "Nonsquare tile dispatch", status = "tested", cases = ["tile.reduction"] },
   { name = "MetalFX frame interpolation", status = "system", en = "The framework's own shaders. It asks for Apple7 and for a fragment function as the tile function.", zh = "系统框架自带着色器，要求 Apple 7 和片元函数形式的瓦片函数。", open = 67 },
@@ -170,8 +170,8 @@ apple9 = [
 ]
 
 apple10 = [
-  { name = "Sampler minimum and maximum reduction", status = "untested", en = "No case sets reductionMode.", zh = "没有用例设置 reductionMode。" },
-  { name = "Sampler LOD bias", status = "untested", en = "No case sets lodBias.", zh = "没有用例设置 lodBias。" },
+  { name = "Sampler minimum and maximum reduction", status = "tested", cases = ["sampler.reduction-and-lod-bias"] },
+  { name = "Sampler LOD bias", status = "tested", cases = ["sampler.reduction-and-lod-bias"] },
   { name = "Access to pre-raster per-vertex values", status = "missing", en = "Not written yet. The GPU can: barycentric coordinates read the same inputs.", zh = "还没有写。硬件可以：重心坐标读的就是这些输入。" },
   { name = "Depth bounds testing", status = "untested", en = "No case sets the bounds.", zh = "没有用例设置深度范围。" },
   { name = "Indirect command buffer support for raster and depth/stencil state", status = "missing", en = "Refused, unless the commands take all such state from the encoder.", zh = "除非命令全部沿用编码器的状态，否则报错。" },

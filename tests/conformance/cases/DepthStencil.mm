@@ -499,3 +499,67 @@ CASE("depth-stencil.two-sizes") {
         if (x >= width || y >= height) require(left[i] == 3, @"the stencil at (%zu, %zu), outside of the pass, is %g", x, y, left[i]);
     }
 }
+
+CASE("stencil.feedback") {
+    // A fragment function returning [[stencil]] writes per-pixel stencil values directly.
+    const NSUInteger side = 16;
+    id<MTLTexture> color = target(side, side, MTLPixelFormatRGBA8Unorm);
+    id<MTLTexture> stencil = attachment(MTLPixelFormatStencil8, side, side);
+    id<MTLRenderPipelineState> state = pipeline(@R"metal(
+struct Out {
+    float4 color [[color(0)]];
+    uint stencil [[stencil]];
+};
+vertex float4 v(uint id [[vertex_id]]) { return cover(id, 0.5); }
+fragment Out f(float4 pos [[position]]) {
+    uint x = uint(pos.x), y = uint(pos.y);
+    return Out{float4(1, 0, 0, 1), (x * 7u + y * 13u) & 0xffu};
+}
+)metal", ^(MTLRenderPipelineDescriptor *d) {
+        d.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
+        d.stencilAttachmentPixelFormat = MTLPixelFormatStencil8;
+    });
+    MTLDepthStencilDescriptor *dsd = [MTLDepthStencilDescriptor new];
+    dsd.frontFaceStencil = stencilDescriptor({MTLCompareFunctionAlways, MTLStencilOperationKeep, MTLStencilOperationKeep,
+                                              MTLStencilOperationReplace, 0xff, 0xff});
+    dsd.backFaceStencil = dsd.frontFaceStencil;
+    id<MTLDepthStencilState> ds = [device newDepthStencilStateWithDescriptor:dsd];
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = color;
+    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    pass.stencilAttachment.texture = stencil;
+    pass.stencilAttachment.loadAction = MTLLoadActionClear;
+    pass.stencilAttachment.storeAction = MTLStoreActionStore;
+    pass.stencilAttachment.clearStencil = 0;
+    render(pass, ^(id<MTLRenderCommandEncoder> enc) {
+        [enc setRenderPipelineState:state];
+        [enc setDepthStencilState:ds];
+        [enc setStencilReferenceValue:0x55];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    });
+    const std::vector<double> got = stencilsOf(stencil);
+    for (NSUInteger y = 0; y < side; y++)
+        for (NSUInteger x = 0; x < side; x++) {
+            const uint32_t want = uint32_t((x * 7 + y * 13) & 0xff);
+            require(got[y * side + x] == want, @"stencil at (%lu, %lu) got %g, want %u", x, y, got[y * side + x], want);
+        }
+}
+
+CASE("depth-stencil.nonprivate") {
+    // Shared (non-private) Depth32Float and Stencil8 textures written by a render pass and read back.
+    const NSUInteger side = 16;
+    MTLTextureDescriptor *dd = textureDescriptor(MTLPixelFormatDepth32Float, side, side,
+                                                 MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+    dd.storageMode = MTLStorageModeShared;
+    MTLTextureDescriptor *sd = textureDescriptor(MTLPixelFormatStencil8, side, side,
+                                                 MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+    sd.storageMode = MTLStorageModeShared;
+    id<MTLTexture> depth = texture(dd), stencil = texture(sd);
+    clear(depth, stencil, 0.375, 42);
+    const std::vector<double> dvals = depthsOf(depth), svals = stencilsOf(stencil);
+    for (size_t i = 0; i < side * side; i++) {
+        require(fabs(dvals[i] - 0.375) < 1e-5, @"shared depth[%zu] got %g, want 0.375", i, dvals[i]);
+        require(svals[i] == 42, @"shared stencil[%zu] got %g, want 42", i, svals[i]);
+    }
+}

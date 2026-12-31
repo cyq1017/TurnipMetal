@@ -30,17 +30,17 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 
 | 家族 | ✅ | 🔵 | 🟡 | ⬜ | ⛔ | ⚙️ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Apple 2 | 19 | 7 | 1 | 1 | 0 | 2 |
+| Apple 2 | 23 | 3 | 1 | 1 | 0 | 2 |
 | Apple 3 | 13 | 1 | 4 | 0 | 0 | 1 |
 | Apple 4 | 7 | 3 | 2 | 0 | 0 | 0 |
-| Apple 5 | 5 | 1 | 2 | 0 | 0 | 1 |
+| Apple 5 | 6 | 0 | 2 | 0 | 0 | 1 |
 | Apple 6 | 8 | 4 | 6 | 2 | 0 | 0 |
 | Apple 7 | 18 | 4 | 3 | 2 | 0 | 1 |
 | Apple 8 | 4 | 0 | 1 | 1 | 0 | 0 |
 | Apple 9 | 6 | 1 | 1 | 3 | 0 | 1 |
-| Apple 10 | 0 | 4 | 1 | 2 | 0 | 0 |
+| Apple 10 | 2 | 2 | 1 | 2 | 0 | 0 |
 | Apple 11 | 0 | 0 | 0 | 2 | 2 | 0 |
-| **合计** | **80** | **25** | **21** | **13** | **2** | **6** |
+| **合计** | **87** | **18** | **21** | **13** | **2** | **6** |
 
 ### Apple 2
 
@@ -48,13 +48,9 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | --- | :---: | --- | --- | --- |
 | Separate depth and stencil attachments | 🟡 | Depth16Unorm 不能和模板附件同时使用，其他组合可以。 | | `depth-stencil.two-textures`、`depth-stencil.one-loaded-one-cleared`、`depth-stencil.halves-of-two-textures`、`depth-stencil.resolves-apart`、`depth-stencil.two-memoryless`、`depth-stencil.two-sizes` |
 | PVRTC pixel formats | ⬜ | 创建时报错。需要在写入贴图时解码。 | | |
-| Sampler maximum anisotropy | 🔵 | 没有用例设置 maxAnisotropy。 | | |
-| 16-bit unsigned integer coordinates | 🔵 | 没有用例用 ushort 坐标读写贴图。 | | |
-| MSAA blits | 🔵 | 没有用例在多重采样贴图之间复制。 | | |
 | Uniform type | 🔵 | 没有测试用到 `uniform<T>`。 | | |
 | Fast resource loading | 🔵 | 没有用例加载文件。 | | |
 | Depth sample compare bias and gradient | 🔵 | 比较采样只核对过指定层级，没有核对偏移和梯度。 | | |
-| Nonprivate depth stencil textures | 🔵 | 用例里的深度贴图都是 private 或 memoryless。 | | |
 | MetalKit | ⚙️ | 系统框架自己的代码，只用到驱动的普通接口。 | | |
 | Metal performance shaders | ⚙️ | 系统框架自带计算函数，驱动只负责编译和运行。 | | |
 | Programmable blending | ✅ | | | `blend.read-the-attachment`、`blend.read-what-another-pipeline-drew`、`texture.formats-attachment` |
@@ -64,9 +60,12 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Depth-16 pixel format | ✅ | | | `depth.formats` |
 | Linear textures | ✅ | | | `texture.of-a-buffer` |
 | Stencil texture views | ✅ | | | `stencil.two-sides-and-sampling` |
+| Sampler maximum anisotropy | ✅ | | | `sampler.anisotropy` |
 | Sampler LOD clamp | ✅ | | | `sampler.levels` |
+| 16-bit unsigned integer coordinates | ✅ | | | `sampler.ushort-coordinates` |
 | Memoryless render targets | ✅ | | | `pass.memoryless`、`depth-stencil.two-memoryless`、`tile.memoryless` |
 | Dual-source blending | ✅ | | | `blend.factors-unorm`、`blend.factors-float` |
+| MSAA blits | ✅ | | | `msaa.blit-copy` |
 | Programmable sample positions | ✅ | | | `msaa.positions-of-the-program`、`msaa.interpolants` |
 | Deferred store action | ✅ | | | `pass.store-action-given-late` |
 | Resource heaps | ✅ | | | `heap.automatic`、`heap.aliases-share-memory`、`heap.use-and-fences`、`heap.of-one-resource` |
@@ -76,6 +75,7 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Argument buffers tier 1 | ✅ | | | `arguments.encoder`、`arguments.descriptors` |
 | Texture swizzle | ✅ | | | `texture.swizzles` |
 | Placement heap | ✅ | | | `heap.placement`、`heap.aliases-share-memory` |
+| Nonprivate depth stencil textures | ✅ | | | `depth-stencil.nonprivate` |
 
 ### Apple 3
 
@@ -123,11 +123,11 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | 功能 | 状态 | 缺什么 | 正在做 | 用例 |
 | --- | :---: | --- | --- | --- |
 | Tessellation in indirect command buffers | 🟡 | 着色器不能为命令选择曲面细分管线，步长留空的管线也不行。 | | `indirect-commands.patches` |
-| Stencil feedback | 🔵 | 没有用例从片元函数返回 [[stencil]]。 | | |
 | MTLAttributeFormat.floatRGB9E5 and .floatRG11B10 | 🟡 | 顶点属性不支持 floatRGB9E5。 | | `vertex.formats`、`vertex.shared-exponent` |
 | Layered rendering | ✅ | | | `raster.layers` |
 | Indirect tessellation arguments | ✅ | | | `tessellation.patches-counted-by-the-gpu` |
 | Multiple viewports | ✅ | | | `raster.viewport-array` |
+| Stencil feedback | ✅ | | | `stencil.feedback` |
 | Stencil resolve | ✅ | | | `msaa.depth-and-stencil-resolve`、`depth-stencil.resolves-apart` |
 | Nonsquare tile dispatch | ✅ | | | `tile.reduction` |
 | MetalFX frame interpolation | ⚙️ | 系统框架自带着色器，要求 Apple 7 和片元函数形式的瓦片函数。 | [#67](https://github.com/yzddmr6/TurnipMetal/issues/67) | |
@@ -222,13 +222,13 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 
 | 功能 | 状态 | 缺什么 | 正在做 | 用例 |
 | --- | :---: | --- | --- | --- |
-| Sampler minimum and maximum reduction | 🔵 | 没有用例设置 reductionMode。 | | |
-| Sampler LOD bias | 🔵 | 没有用例设置 lodBias。 | | |
 | Access to pre-raster per-vertex values | ⬜ | 还没有写。硬件可以：重心坐标读的就是这些输入。 | | |
 | Depth bounds testing | 🔵 | 没有用例设置深度范围。 | | |
 | Indirect command buffer support for raster and depth/stencil state | ⬜ | 除非命令全部沿用编码器的状态，否则报错。 | | |
 | Atomics on cube map and cube map array textures | 🔵 | 没有用例对立方体贴图做原子操作。 | | |
 | Universal texture compression | 🟡 | CPU 可读的贴图、稀疏贴图、带多级渐远的三维贴图、RGB9E5 和 Stencil8 不压缩。 | | |
+| Sampler minimum and maximum reduction | ✅ | | | `sampler.reduction-and-lod-bias` |
+| Sampler LOD bias | ✅ | | | `sampler.reduction-and-lod-bias` |
 
 ### Apple 11
 

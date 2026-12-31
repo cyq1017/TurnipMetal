@@ -485,3 +485,27 @@ fragment float4 f(In in [[stage_in]], uint sample [[sample_id]]) {
         }
     }
 }
+
+CASE("msaa.blit-copy") {
+    // Blit copy between two multisampled color textures must preserve every individual sample.
+    for (NSUInteger samples : sampleCounts()) {
+        id<MTLTexture> src = multisampled(32, 32, samples);
+        id<MTLTexture> dst = multisampled(32, 32, samples);
+        id<MTLRenderPipelineState> state = sampling(drawShape, samples);
+        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture = src;
+        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0.25, 0.5, 0.75, 1.0);
+        render(pass, ^(id<MTLRenderCommandEncoder> enc) { drawTriangle(enc, state); });
+        blit(^(id<MTLBlitCommandEncoder> enc) {
+            [enc copyFromTexture:src sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+                      sourceSize:MTLSizeMake(32, 32, 1) toTexture:dst destinationSlice:0 destinationLevel:0
+               destinationOrigin:MTLOriginMake(0, 0, 0)];
+        });
+        const std::vector<Color> a = samplesOf(src), b = samplesOf(dst);
+        require(a.size() == b.size(), @"%lux: sample count mismatch %zu vs %zu", samples, a.size(), b.size());
+        for (size_t i = 0; i < a.size(); i++)
+            require(near(a[i], b[i], 0.0f), @"%lux sample %zu: copied %@, expected %@", samples, i, text(b[i]), text(a[i]));
+    }
+}

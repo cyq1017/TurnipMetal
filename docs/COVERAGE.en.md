@@ -30,17 +30,17 @@ The family is the first Apple GPU that has the feature. These are the features o
 
 | Family | ✅ | 🔵 | 🟡 | ⬜ | ⛔ | ⚙️ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Apple 2 | 19 | 7 | 1 | 1 | 0 | 2 |
+| Apple 2 | 23 | 3 | 1 | 1 | 0 | 2 |
 | Apple 3 | 13 | 1 | 4 | 0 | 0 | 1 |
 | Apple 4 | 7 | 3 | 2 | 0 | 0 | 0 |
-| Apple 5 | 5 | 1 | 2 | 0 | 0 | 1 |
+| Apple 5 | 6 | 0 | 2 | 0 | 0 | 1 |
 | Apple 6 | 8 | 4 | 6 | 2 | 0 | 0 |
 | Apple 7 | 18 | 4 | 3 | 2 | 0 | 1 |
 | Apple 8 | 4 | 0 | 1 | 1 | 0 | 0 |
 | Apple 9 | 6 | 1 | 1 | 3 | 0 | 1 |
-| Apple 10 | 0 | 4 | 1 | 2 | 0 | 0 |
+| Apple 10 | 2 | 2 | 1 | 2 | 0 | 0 |
 | Apple 11 | 0 | 0 | 0 | 2 | 2 | 0 |
-| **All** | **80** | **25** | **21** | **13** | **2** | **6** |
+| **All** | **87** | **18** | **21** | **13** | **2** | **6** |
 
 ### Apple 2
 
@@ -48,13 +48,9 @@ The family is the first Apple GPU that has the feature. These are the features o
 | --- | :---: | --- | --- | --- |
 | Separate depth and stencil attachments | 🟡 | Depth16Unorm beside a stencil attachment is refused; other pairs work. | | `depth-stencil.two-textures`, `depth-stencil.one-loaded-one-cleared`, `depth-stencil.halves-of-two-textures`, `depth-stencil.resolves-apart`, `depth-stencil.two-memoryless`, `depth-stencil.two-sizes` |
 | PVRTC pixel formats | ⬜ | Refused. The textures would have to be decoded when they are filled. | | |
-| Sampler maximum anisotropy | 🔵 | No case sets maxAnisotropy. | | |
-| 16-bit unsigned integer coordinates | 🔵 | No case reads or writes a texture at ushort coordinates. | | |
-| MSAA blits | 🔵 | No case copies between multisampled textures. | | |
 | Uniform type | 🔵 | No test uses `uniform<T>`. | | |
 | Fast resource loading | 🔵 | No case loads a file. | | |
 | Depth sample compare bias and gradient | 🔵 | Comparisons are checked at a given level only, not with a bias or gradient. | | |
-| Nonprivate depth stencil textures | 🔵 | Every depth texture of the cases is private or memoryless. | | |
 | MetalKit | ⚙️ | Metal's own code over the driver's ordinary calls. | | |
 | Metal performance shaders | ⚙️ | Metal's own kernels; the driver compiles and runs them. | | |
 | Programmable blending | ✅ | | | `blend.read-the-attachment`, `blend.read-what-another-pipeline-drew`, `texture.formats-attachment` |
@@ -64,9 +60,12 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Depth-16 pixel format | ✅ | | | `depth.formats` |
 | Linear textures | ✅ | | | `texture.of-a-buffer` |
 | Stencil texture views | ✅ | | | `stencil.two-sides-and-sampling` |
+| Sampler maximum anisotropy | ✅ | | | `sampler.anisotropy` |
 | Sampler LOD clamp | ✅ | | | `sampler.levels` |
+| 16-bit unsigned integer coordinates | ✅ | | | `sampler.ushort-coordinates` |
 | Memoryless render targets | ✅ | | | `pass.memoryless`, `depth-stencil.two-memoryless`, `tile.memoryless` |
 | Dual-source blending | ✅ | | | `blend.factors-unorm`, `blend.factors-float` |
+| MSAA blits | ✅ | | | `msaa.blit-copy` |
 | Programmable sample positions | ✅ | | | `msaa.positions-of-the-program`, `msaa.interpolants` |
 | Deferred store action | ✅ | | | `pass.store-action-given-late` |
 | Resource heaps | ✅ | | | `heap.automatic`, `heap.aliases-share-memory`, `heap.use-and-fences`, `heap.of-one-resource` |
@@ -76,6 +75,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Argument buffers tier 1 | ✅ | | | `arguments.encoder`, `arguments.descriptors` |
 | Texture swizzle | ✅ | | | `texture.swizzles` |
 | Placement heap | ✅ | | | `heap.placement`, `heap.aliases-share-memory` |
+| Nonprivate depth stencil textures | ✅ | | | `depth-stencil.nonprivate` |
 
 ### Apple 3
 
@@ -123,11 +123,11 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Feature | State | What is missing | Open | Cases |
 | --- | :---: | --- | --- | --- |
 | Tessellation in indirect command buffers | 🟡 | A shader cannot choose a pipeline of patches for a command, and strides left open are refused. | | `indirect-commands.patches` |
-| Stencil feedback | 🔵 | No case returns [[stencil]] from a fragment function. | | |
 | MTLAttributeFormat.floatRGB9E5 and .floatRG11B10 | 🟡 | floatRGB9E5 is refused as a vertex attribute. | | `vertex.formats`, `vertex.shared-exponent` |
 | Layered rendering | ✅ | | | `raster.layers` |
 | Indirect tessellation arguments | ✅ | | | `tessellation.patches-counted-by-the-gpu` |
 | Multiple viewports | ✅ | | | `raster.viewport-array` |
+| Stencil feedback | ✅ | | | `stencil.feedback` |
 | Stencil resolve | ✅ | | | `msaa.depth-and-stencil-resolve`, `depth-stencil.resolves-apart` |
 | Nonsquare tile dispatch | ✅ | | | `tile.reduction` |
 | MetalFX frame interpolation | ⚙️ | The framework's own shaders. It asks for Apple7 and for a fragment function as the tile function. | [#67](https://github.com/yzddmr6/TurnipMetal/issues/67) | |
@@ -222,13 +222,13 @@ The family is the first Apple GPU that has the feature. These are the features o
 
 | Feature | State | What is missing | Open | Cases |
 | --- | :---: | --- | --- | --- |
-| Sampler minimum and maximum reduction | 🔵 | No case sets reductionMode. | | |
-| Sampler LOD bias | 🔵 | No case sets lodBias. | | |
 | Access to pre-raster per-vertex values | ⬜ | Not written yet. The GPU can: barycentric coordinates read the same inputs. | | |
 | Depth bounds testing | 🔵 | No case sets the bounds. | | |
 | Indirect command buffer support for raster and depth/stencil state | ⬜ | Refused, unless the commands take all such state from the encoder. | | |
 | Atomics on cube map and cube map array textures | 🔵 | No case does an atomic operation on a cube. | | |
 | Universal texture compression | 🟡 | Textures that the CPU reads, sparse ones, volumes with mipmaps, RGB9E5 and Stencil8 stay uncompressed. | | |
+| Sampler minimum and maximum reduction | ✅ | | | `sampler.reduction-and-lod-bias` |
+| Sampler LOD bias | ✅ | | | `sampler.reduction-and-lod-bias` |
 
 ### Apple 11
 

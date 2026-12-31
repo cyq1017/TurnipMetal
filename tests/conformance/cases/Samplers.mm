@@ -340,3 +340,124 @@ CASE("sampler.written-in-the-shader") {
     compare(@"constexpr", points,
             look(@"texture2d<float>", @"image.sample(written, point.xy)", image, sampler(^(MTLSamplerDescriptor *) {}), points), wanted, 0.3f);
 }
+
+CASE("sampler.anisotropy") {
+    // Alternating vertical stripes compressed steeply across u: anisotropic filtering keeps more horizontal detail than isotropic mip sampling.
+    const NSUInteger w = 64, h = 64;
+    MTLTextureDescriptor *desc = textureDescriptor(MTLPixelFormatRGBA8Unorm, w, h, MTLTextureUsageShaderRead);
+    desc.mipmapLevelCount = 4;
+    id<MTLTexture> image = texture(desc);
+    for (NSUInteger level = 0; level < 4; level++) {
+        const NSUInteger lw = std::max<NSUInteger>(1, w >> level), lh = std::max<NSUInteger>(1, h >> level);
+        std::vector<uint8_t> pixels(lw * lh * 4);
+        for (NSUInteger y = 0; y < lh; y++)
+            for (NSUInteger x = 0; x < lw; x++) {
+                const uint8_t v = level == 0 ? ((x & 1) ? 255 : 0) : 128;
+                const size_t o = (y * lw + x) * 4;
+                pixels[o] = v;
+                pixels[o + 1] = v;
+                pixels[o + 2] = v;
+                pixels[o + 3] = 255;
+            }
+        fill(image, pixels.data(), 4, level, 0);
+    }
+    auto makeSampler = [](NSUInteger maxAniso) {
+        return sampler(^(MTLSamplerDescriptor *d) {
+            d.minFilter = MTLSamplerMinMagFilterLinear;
+            d.magFilter = MTLSamplerMinMagFilterLinear;
+            d.mipFilter = MTLSamplerMipFilterLinear;
+            d.sAddressMode = MTLSamplerAddressModeRepeat;
+            d.tAddressMode = MTLSamplerAddressModeRepeat;
+            d.maxAnisotropy = maxAniso;
+        });
+    };
+    id<MTLSamplerState> iso = makeSampler(1), aniso = makeSampler(8);
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+kernel void run(texture2d<float> image [[texture(0)]], sampler s [[sampler(0)]],
+                device float4 *out [[buffer(0)]], uint at [[thread_position_in_grid]]) {
+    float2 uv = float2((float(at) + 0.25f) / 64.0f, 0.5f);
+    // Steep derivative along v (triggers mip level >= 1) and fine derivative along u (keeps level 0 stripes when anisotropic).
+    out[at] = image.sample(s, uv, gradient2d(float2(1.0f / 64.0f, 0.0f), float2(0.0f, 8.0f / 64.0f)));
+}
+)metal");
+    auto sampleWith = [&](id<MTLSamplerState> s) {
+        id<MTLBuffer> out = buffer(16 * 16);
+        dispatch(state, MTLSizeMake(16, 1, 1), ^(id<MTLComputeCommandEncoder> enc) {
+            [enc setTexture:image atIndex:0];
+            [enc setSamplerState:s atIndex:0];
+            [enc setBuffer:out offset:0 atIndex:0];
+        });
+        return std::vector<Color>(contents<Color>(out), contents<Color>(out) + 16);
+    };
+    const std::vector<Color> isoOut = sampleWith(iso), anisoOut = sampleWith(aniso);
+    float isoSpread = 0, anisoSpread = 0;
+    for (size_t i = 0; i < 16; i++) {
+        isoSpread = std::max(isoSpread, fabsf(isoOut[i][0] - isoOut[0][0]));
+        anisoSpread = std::max(anisoSpread, fabsf(anisoOut[i][0] - anisoOut[0][0]));
+    }
+    require(anisoSpread > 0.2f && anisoSpread > isoSpread + 0.1f,
+            @"anisotropic spread %.3f did not exceed isotropic spread %.3f", anisoSpread, isoSpread);
+}
+
+CASE("sampler.reduction-and-lod-bias") {
+    // Verify MTLSamplerReductionModeMinimum/Maximum and positive lodBias on a 2-level RGBA16Float texture.
+    MTLTextureDescriptor *desc = textureDescriptor(MTLPixelFormatRGBA16Float, 4, 4, MTLTextureUsageShaderRead);
+    desc.mipmapLevelCount = 2;
+    id<MTLTexture> image = texture(desc);
+    const expect::Format &fmt = formatOf(MTLPixelFormatRGBA16Float);
+    std::vector<uint8_t> level0(4 * 4 * 8), level1(2 * 2 * 8);
+    // 2x2 neighborhood at (0,0)-(1,1) has values 1, 3, 5, 9; level 1 holds constant 7.
+    const float vals0[16] = {1, 3, 2, 4, 5, 9, 6, 8, 10, 11, 12, 13, 14, 15, 16, 17};
+    for (int i = 0; i < 16; i++) encode(fmt, {vals0[i], 0, 0, 1}, &level0[size_t(i) * 8]);
+    for (int i = 0; i < 4; i++) encode(fmt, {7, 0, 0, 1}, &level1[size_t(i) * 8]);
+    fill(image, level0.data(), 8, 0, 0);
+    fill(image, level1.data(), 8, 1, 0);
+
+    auto redSampler = [](MTLSamplerReductionMode mode, float bias) {
+        return sampler(^(MTLSamplerDescriptor *d) {
+            d.minFilter = MTLSamplerMinMagFilterLinear;
+            d.magFilter = MTLSamplerMinMagFilterLinear;
+            d.mipFilter = MTLSamplerMipFilterNearest;
+            d.reductionMode = mode;
+            d.lodBias = bias;
+        });
+    };
+    const std::vector<Color> pt = {{0.25f, 0.25f, 0, 0}};
+    const auto minOut = look(@"texture2d<float>", @"image.sample(how, point.xy, level(0.0))", image,
+                             redSampler(MTLSamplerReductionModeMinimum, 0.0f), pt);
+    const auto maxOut = look(@"texture2d<float>", @"image.sample(how, point.xy, level(0.0))", image,
+                             redSampler(MTLSamplerReductionModeMaximum, 0.0f), pt);
+    const auto biasOut = look(@"texture2d<float>", @"image.sample(how, point.xy, gradient2d(float2(0.25f, 0), float2(0, 0.25f)))", image,
+                              redSampler(MTLSamplerReductionModeWeightedAverage, 2.0f), pt);
+    require(fabsf(minOut[0][0] - 1.0f) < 0.05f, @"min reduction got %.3f, want 1.0", minOut[0][0]);
+    require(fabsf(maxOut[0][0] - 9.0f) < 0.05f, @"max reduction got %.3f, want 9.0", maxOut[0][0]);
+    require(fabsf(biasOut[0][0] - 7.0f) < 0.05f, @"lodBias 2.0 got %.3f, want level 1 value 7.0", biasOut[0][0]);
+}
+
+CASE("sampler.ushort-coordinates") {
+    // 16-bit unsigned integer coordinates (ushort2) for texture read and write.
+    const NSUInteger w = 8, h = 8;
+    id<MTLTexture> src = texture(textureDescriptor(MTLPixelFormatRGBA32Uint, w, h, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite));
+    id<MTLTexture> dst = texture(textureDescriptor(MTLPixelFormatRGBA32Uint, w, h, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite));
+    std::vector<uint32_t> in(w * h * 4);
+    for (NSUInteger i = 0; i < w * h; i++) in[i * 4] = uint32_t(i * 13 + 7), in[i * 4 + 3] = 1;
+    fill(src, in.data(), 16);
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+kernel void run(texture2d<uint, access::read> src [[texture(0)]], texture2d<uint, access::write> dst [[texture(1)]],
+                ushort2 at [[thread_position_in_grid]]) {
+    uint4 v = src.read(at);
+    dst.write(uint4(v.x + uint(at.x) * 100u + uint(at.y) * 10u, v.y, v.z, v.w), at);
+}
+)metal");
+    dispatch(state, MTLSizeMake(w, h, 1), ^(id<MTLComputeCommandEncoder> enc) {
+        [enc setTexture:src atIndex:0];
+        [enc setTexture:dst atIndex:1];
+    });
+    const auto got = read<std::array<uint32_t, 4>>(dst);
+    for (NSUInteger y = 0; y < h; y++)
+        for (NSUInteger x = 0; x < w; x++) {
+            const NSUInteger i = y * w + x;
+            const uint32_t want = uint32_t(i * 13 + 7 + x * 100 + y * 10);
+            require(got[i][0] == want, @"texel (%lu, %lu) got %u, want %u", x, y, got[i][0], want);
+        }
+}
