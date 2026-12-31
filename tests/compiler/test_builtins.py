@@ -725,6 +725,99 @@ done:
         with self.assertRaisesRegex(lab.Refused, 'A vector of 10 lanes in memory'):
             self.evaluate('%w = load <10 x i32>, ptr addrspace(1) %p0\n%r0 = extractelement <10 x i32> %w, i32 7', ['i32'], ['i32'], [[1]])
 
+    def test_one_bit_comparisons_and_bitcasts(self):
+        pairs = [(a, b) for a in (0, 1) for b in (0, 1)]
+        predicates = [
+            ('eq', lambda a, b: a == b), ('ne', lambda a, b: a != b),
+            ('ult', lambda a, b: a < b), ('ule', lambda a, b: a <= b),
+            ('ugt', lambda a, b: a > b), ('uge', lambda a, b: a >= b),
+            ('slt', lambda a, b: -a < -b), ('sle', lambda a, b: -a <= -b),
+            ('sgt', lambda a, b: -a > -b), ('sge', lambda a, b: -a >= -b),
+        ]
+        lines = ['%a = trunc i32 %x0 to i1', '%b = trunc i32 %x1 to i1',
+                 '%va0 = insertelement <4 x i1> zeroinitializer, i1 %a, i32 1',
+                 '%vb0 = insertelement <4 x i1> zeroinitializer, i1 %b, i32 1',
+                 '%va = insertelement <4 x i1> %va0, i1 %b, i32 3',
+                 '%vb = insertelement <4 x i1> %vb0, i1 %a, i32 3']
+        for n, (pred, _) in enumerate(predicates):
+            lines.append(f'%s{n} = icmp {pred} i1 %a, %b')
+            lines.append(f'%v{n} = icmp {pred} <4 x i1> %va, %vb')
+            lines.append(f'%v{n}a = extractelement <4 x i1> %v{n}, i32 1')
+            lines.append(f'%v{n}b = extractelement <4 x i1> %v{n}, i32 3')
+            lines.append(f'%z{n}0 = zext i1 %s{n} to i32')
+            lines.append(f'%z{n}1 = zext i1 %v{n}a to i32')
+            lines.append(f'%z{n}2 = zext i1 %v{n}b to i32')
+            lines.append(f'%m{n} = shl i32 %z{n}1, 1')
+            lines.append(f'%h{n} = shl i32 %z{n}2, 2')
+            lines.append(f'%t{n} = or i32 %z{n}0, %m{n}')
+            lines.append(f'%r{n} = or i32 %t{n}, %h{n}')
+        got = self.evaluate('\n'.join(lines), ['i32', 'i32'], ['i32'] * len(predicates), list(zip(*pairs)))
+        for n, (pred, fn) in enumerate(predicates):
+            with self.subTest(pred):
+                want = [int(fn(a, b)) | (int(fn(a, b)) << 1) | (int(fn(b, a)) << 2) for a, b in pairs]
+                self.assertEqual(want, got[n])
+
+        bits = [0, 1, 0x5a, 0xa5, 0xff, 0x1234, 0x8001, 0xffff]
+        cast_body = """%b8 = trunc i32 %x0 to i8
+%v8 = bitcast i8 %b8 to <8 x i1>
+%v8f = xor <8 x i1> %v8, <i1 true, i1 false, i1 true, i1 false, i1 false, i1 false, i1 false, i1 true>
+%o8 = bitcast <8 x i1> %v8f to i8
+%r0 = zext i8 %o8 to i32
+%b16 = trunc i32 %x0 to i16
+%v16 = bitcast i16 %b16 to <16 x i1>
+%o16 = bitcast <16 x i1> %v16 to i16
+%r1 = zext i16 %o16 to i32
+%pair2 = bitcast <16 x i1> %v16 to <2 x i8>
+%v16b = bitcast <2 x i8> %pair2 to <16 x i1>
+%o16b = bitcast <16 x i1> %v16b to i16
+%r2 = zext i16 %o16b to i32"""
+        self.assertEqual([[(v & 0xff) ^ 0x85 for v in bits], [v & 0xffff for v in bits], [v & 0xffff for v in bits]],
+                         self.evaluate(cast_body, ['i32'], ['i32'] * 3, [bits]))
+
+    def test_resource_pointers_through_phi_and_comparison(self):
+        body = """%local = alloca [2 x ptr addrspace(1)]
+%l0 = getelementptr [2 x ptr addrspace(1)], ptr %local, i64 0, i64 0
+%l1 = getelementptr [2 x ptr addrspace(1)], ptr %local, i64 0, i64 1
+store ptr addrspace(1) %u, ptr %l0
+store ptr addrspace(1) %v, ptr %l1
+%lp = addrspacecast ptr %local to ptr addrspace(8)
+%tp = addrspacecast ptr %arr to ptr addrspace(8)
+%use_local = icmp eq i32 %x0, 0
+br i1 %use_local, label %from_local, label %from_table
+from_local:
+br label %join
+from_table:
+br label %join
+join:
+%picked = phi ptr addrspace(8) [ %lp, %from_local ], [ %tp, %from_table ]
+%elem = getelementptr ptr addrspace(1), ptr addrspace(8) %picked, i64 1
+%buf = load ptr addrspace(1), ptr addrspace(8) %elem
+%r0 = load i32, ptr addrspace(1) %buf
+%eq_local = icmp eq ptr addrspace(8) %picked, %lp
+%eq_table = icmp eq ptr addrspace(8) %picked, %tp
+%not_null = icmp ne ptr addrspace(8) %tp, null
+%a = zext i1 %eq_local to i32
+%b = zext i1 %eq_table to i32
+%c = zext i1 %not_null to i32
+%ab = shl i32 %b, 1
+%ac = shl i32 %c, 2
+%t0 = or i32 %a, %ab
+%r1 = or i32 %t0, %ac"""
+        extra = [
+            ('ptr addrspace(1) %u', '!"air.buffer", !"air.location_index", i32 3, i32 1, !"air.read"'),
+            ('ptr addrspace(1) %v', '!"air.buffer", !"air.location_index", i32 4, i32 1, !"air.read"'),
+            ('ptr %arr', '!"air.buffer", !"air.location_index", i32 5, i32 2, !"air.read"'),
+        ]
+        source = air.kernel(body, ['i32'], ['i32', 'i32'], extra=extra)
+        nir, header = lab.compile(air.assemble(source), lab.COMPUTE)
+        sel = lab.Buffer(air.pack('i32', [0, 1]))
+        out0, out1 = lab.Buffer(bytes(8)), lab.Buffer(bytes(8))
+        b3, b4, b5, b6 = (lab.Buffer(air.pack('i32', [v])) for v in (11, 22, 33, 44))
+        buffers = {0: sel.address, 1: out0.address, 2: out1.address, 3: b3.address, 4: b4.address, 5: b5.address, 6: b6.address}
+        lab.dispatch(nir, header, lab.record(header, lab.Heap(), buffers), (2, 1, 1), (1, 1, 1))
+        self.assertEqual([22, 44], air.unpack('i32', out0.bytes()))
+        self.assertEqual([5, 6], air.unpack('i32', out1.bytes()))
+
     def test_two_results(self):
         sine, cosine = self.evaluate('%c = alloca float\n%r0 = call float @air.sincos.f32(float %x0, ptr %c)\n%r1 = load float, ptr %c', [F], [F, F], [GENERAL],
                                      'declare float @air.sincos.f32(float, ptr)')

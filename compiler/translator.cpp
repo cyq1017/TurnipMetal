@@ -263,14 +263,16 @@ void Translator::addLeaves(llvm::Type *t, bool inShader, Leaves &leaves) {
         return;
     }
     auto *g = !t->isPointerTy() ? type(t) : inShader || pointerBits(t) == 32 ? glsl_uint_type() : glsl_uint64_t_type();
-    leaves.push_back(nir_local_variable_create(impl, g, "phi"));
+    leaves.push_back(nir_local_variable_create(impl, g, t->isPointerTy() && t->getPointerAddressSpace() == Resources ? "resource" : "phi"));
 }
 
 void Translator::put(const Value &v, const Leaves &leaves, unsigned &at) {
     if (v.def) {
         nir_variable *to = leaves.at(at++);
         nir_def *x = v.def;
-        if (glsl_get_bit_size(to->type) == 64 && tableOf(x)) x = tableAddress(x);
+        if (glsl_get_bit_size(to->type) == 64 && to->name && !strcmp(to->name, "resource"))
+            x = kept(x, llvm::PointerType::get(module.getContext(), Resources));
+        else if (glsl_get_bit_size(to->type) == 64 && tableOf(x)) x = tableAddress(x);
         if (glsl_get_bit_size(to->type) != x->bit_size) x = glsl_get_bit_size(to->type) == 64 ? amongBuffers(x) : nir_u2uN(&b, x, 32);
         nir_store_var(&b, to, x, nir_component_mask(x->num_components));
     }
@@ -411,7 +413,20 @@ Value Translator::select(nir_def *condition, const Value &x, const Value &y, llv
 
 nir_def *Translator::compare(const llvm::CmpInst &i, nir_def *x, nir_def *y) {
     using C = llvm::CmpInst;
+    if (auto *t = i.getOperand(0)->getType(); t->isPointerTy() && t->getPointerAddressSpace() == Resources)
+        x = kept(x, t), y = kept(y, t);
     if (x->bit_size != y->bit_size) x = amongBuffers(x), y = amongBuffers(y);
+    if (x->bit_size == 1 && i.isIntPredicate()) {
+        switch (i.getPredicate()) {
+        case C::ICMP_EQ: return nir_ieq(&b, x, y);
+        case C::ICMP_NE: return nir_ine(&b, x, y);
+        case C::ICMP_UGT: case C::ICMP_SLT: return nir_iand(&b, x, nir_inot(&b, y));
+        case C::ICMP_UGE: case C::ICMP_SLE: return nir_ior(&b, x, nir_inot(&b, y));
+        case C::ICMP_ULT: case C::ICMP_SGT: return nir_iand(&b, nir_inot(&b, x), y);
+        case C::ICMP_ULE: case C::ICMP_SGE: return nir_ior(&b, nir_inot(&b, x), y);
+        default: break;
+        }
+    }
     // The unordered predicates are the negated opposites of the ordered ones, which NIR's are.
     switch (i.getPredicate()) {
     case C::ICMP_EQ: return nir_ieq(&b, x, y);
@@ -504,7 +519,24 @@ Value Translator::emit(const llvm::Instruction &i) {
     case I::BitCast: {
         nir_def *all = x(0);
         if (t->isPointerTy() || all->bit_size == bits) return {all};
-        const unsigned count = glsl_get_vector_elements(type(t)), read = std::max(1u, count * bits / all->bit_size);
+        const unsigned count = glsl_get_vector_elements(type(t));
+        if (all->bit_size == 1) {
+            nir_def *lanes[NIR_MAX_VEC_COMPONENTS];
+            for (unsigned n = 0; n < count; ++n) {
+                nir_def *word = nir_imm_intN_t(&b, 0, bits);
+                for (unsigned bit = 0; bit < bits; ++bit)
+                    word = nir_ior(&b, word, nir_ishl_imm(&b, nir_b2iN(&b, lane(&b, all, n * bits + bit), bits), bit));
+                lanes[n] = word;
+            }
+            return {nir_vec(&b, lanes, count)};
+        }
+        if (bits == 1) {
+            nir_def *lanes[NIR_MAX_VEC_COMPONENTS];
+            for (unsigned n = 0; n < count; ++n)
+                lanes[n] = nir_ine_imm(&b, nir_iand_imm(&b, lane(&b, all, n / all->bit_size), 1ull << (n % all->bit_size)), 0);
+            return {nir_vec(&b, lanes, count)};
+        }
+        const unsigned read = std::max(1u, count * bits / all->bit_size);
         if (all->num_components < read) all = nir_pad_vector(&b, all, read);
         return {nir_extract_bits(&b, &all, 1, 0, count, bits)};
     }
