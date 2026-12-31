@@ -218,14 +218,19 @@ Value sample(const Call &c) {
         const bool level = o.immediate();
         const bool none = isZero(o.peek());
         nir_def *lod = nir_f2f32(b, o.next());
-        if (level) op = nir_texop_txl, source(nir_tex_src_lod, lod);
-        else if (!none) op = nir_texop_txb, source(nir_tex_src_bias, lod);
-        if (o.at < c.count()) leastLod();
-        // Without derivatives a function samples the first level, moved by the bias.
         if (!level && c.t.entry.stage != shader::Stage::Fragment) {
+            // Without derivatives a function samples the first level, moved by the bias and bounded below by min_lod_clamp.
             op = nir_texop_txl;
-            if (none) source(nir_tex_src_lod, nir_imm_float(b, 0));
-            else for (auto &x : sources) if (x.src_type == nir_tex_src_bias) x.src_type = nir_tex_src_lod;
+            if (none) lod = nir_imm_float(b, 0);
+            if (o.at < c.count() && o.peek()->getType()->isFloatTy()) {
+                if (!isZero(o.peek())) lod = nir_fmax(b, lod, o.next());
+                else o.skip();
+            }
+            source(nir_tex_src_lod, lod);
+        } else {
+            if (level) op = nir_texop_txl, source(nir_tex_src_lod, lod);
+            else if (!none) op = nir_texop_txb, source(nir_tex_src_bias, lod);
+            if (o.at < c.count()) leastLod();
         }
     }
     Texel texel = fetch(c, op, s, numberOf(c, texelOf(c)), sources, compare, component);
@@ -274,9 +279,14 @@ nir_def *addressTexel(const Call &c, const Shape &s, nir_def *slot, nir_def *coo
 // Reads a cube, whose descriptor takes directions only, by sampling a face at the centre of a texel.
 Texel readCube(const Call &c, const Shape &s, nir_def *slot, nir_alu_type number, Operands &o, const llvm::Value *sampler) {
     auto *b = c.b();
-    nir_def *texel = o.index(), *face = o.index(), *layer = s.array ? o.index() : nullptr, *level = o.at + 1 < c.count() ? o.index() : nir_imm_int(b, 0);
+    nir_def *texel = o.index(), *face = o.index(), *layer = s.array ? o.index() : nullptr;
+    const bool hasLevel = o.at + 1 < c.count() && !isZero(o.peek());
+    nir_def *level = o.at + 1 < c.count() ? o.index() : nir_imm_int(b, 0);
     if (sampler) texel = addressTexel(c, s, slot, texel, level, sampler);
-    nir_def *size = nir_trim_vector(b, sizeOfLevel(c, s, slot, level), 2), *inside = nir_ball(b, nir_ult(b, texel, size));
+    nir_def *dimensions = sizeOfLevel(c, s, slot, level), *size = nir_trim_vector(b, dimensions, 2);
+    nir_def *inside = nir_iand(b, nir_ball(b, nir_ult(b, texel, size)), nir_ult_imm(b, face, 6));
+    if (layer) inside = nir_iand(b, inside, nir_ult(b, layer, nir_channel(b, dimensions, 2)));
+    if (hasLevel) inside = nir_iand(b, inside, nir_ult(b, level, emit(c, nir_texop_query_levels, s, nir_type_int, nir_tex_src_for_ssa(nir_tex_src_texture_heap_offset, slot))));
     nir_def *at = nir_fadd_imm(b, nir_fdiv(b, nir_fadd_imm(b, nir_fmul_imm(b, nir_u2f32(b, texel), 2), 1), nir_i2f32(b, size)), -1);
     nir_def *right = nir_channel(b, at, 0), *down = nir_channel(b, at, 1), *left = nir_fneg(b, right), *up = nir_fneg(b, down), *one = nir_imm_float(b, 1), *back = nir_imm_float(b, -1);
     nir_def *directions[] = {nir_vec3(b, one, up, left), nir_vec3(b, back, up, right), nir_vec3(b, right, one, down),

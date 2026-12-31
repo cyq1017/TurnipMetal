@@ -450,6 +450,51 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
         self.assertEqual([1000 * (n >> 6) + (n & 63) for n in range(384)], first)
         self.assertEqual([1000 * (n >> 6) + 100 + (n >> 4 & 3) * 4 + (n >> 1 & 3) for n in range(384)], second)
 
+    def test_cube_reads_out_of_bounds_return_zero(self):
+        heap = lab.Heap()
+        cubes = heap.texture(6, R32F, 4, 4, 4, layers=12, levels=2)
+        for layer in range(12):
+            for level in range(2):
+                size = 4 >> level
+                lab.upload(cubes, struct.pack(f'<{size * size}f', *(1000 * (layer + 1) + 100 * level + n + 1 for n in range(size * size))), level, layer)
+        source = air.kernel("""%r0 = call <4 x float> @air.read_texture_cube_array.v4f32(ptr addrspace(1) %t, <2 x i32> <i32 1, i32 2>, i32 3, i32 1, i32 0, i32 1)
+%r1 = call <4 x float> @air.read_texture_cube_array.v4f32(ptr addrspace(1) %t, <2 x i32> <i32 1, i32 2>, i32 6, i32 0, i32 0, i32 1)
+%r2 = call <4 x float> @air.read_texture_cube_array.v4f32(ptr addrspace(1) %t, <2 x i32> <i32 1, i32 2>, i32 0, i32 2, i32 0, i32 1)
+%r3 = call <4 x float> @air.read_texture_cube_array.v4f32(ptr addrspace(1) %t, <2 x i32> <i32 0, i32 0>, i32 0, i32 0, i32 2, i32 1)""",
+                            [], ['<4 x float>'] * 4,
+                            'declare <4 x float> @air.read_texture_cube_array.v4f32(ptr addrspace(1), <2 x i32>, i32, i32, i32, i32)',
+                            extra=[('ptr addrspace(1) %t', '!"air.texture", !"air.location_index", i32 0, i32 1, !"air.read"')])
+        nir, header = lab.compile(air.assemble(source), lab.COMPUTE)
+        out = [lab.Buffer(bytes(16)) for _ in range(4)]
+        lab.dispatch(nir, header, lab.record(header, heap, {n: o.address for n, o in enumerate(out)}, {0: cubes}), (1, 1, 1), (1, 1, 1))
+        got = [struct.unpack('<4f', o.bytes())[0] for o in out]
+        self.assertEqual([10010.0, 0.0, 0.0, 0.0], got)
+
+    def test_compute_sample_clamps_min_lod(self):
+        heap = lab.Heap()
+        image = heap.texture(1, R32F, 4, 4, 4, levels=3)
+        for level in range(3):
+            size = 4 >> level
+            lab.upload(image, struct.pack(f'<{size * size}f', *[float(level + 1)] * (size * size)), level)
+        sampler = heap.sampler(lab.SamplerState(minFilter=0, magFilter=0, mipmapMode=0, addressU=2, addressV=2, addressW=2, maxAnisotropy=1, mipmapped=1, lodMax=10.0))
+        params = 'ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32'
+        call = lambda bias, least: f'call {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, <2 x float> <float 0.5, float 0.5>, i1 false, <2 x i32> zeroinitializer, i1 false, float {bias}, float {least}, i32 0)'
+        source = air.kernel(f"""%a = {call('0.0', '2.0')}
+%r0 = extractvalue {{ <4 x float>, i8 }} %a, 0
+%b = {call('1.0', '2.0')}
+%r1 = extractvalue {{ <4 x float>, i8 }} %b, 0
+%c = {call('2.0', '1.0')}
+%r2 = extractvalue {{ <4 x float>, i8 }} %c, 0
+%d = {call('0.0', '1.0')}
+%r3 = extractvalue {{ <4 x float>, i8 }} %d, 0""", [], ['<4 x float>'] * 4,
+                            f'declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32({params})',
+                            extra=[('ptr addrspace(1) %t', '!"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample"'),
+                                   ('ptr addrspace(2) %s', '!"air.sampler", !"air.location_index", i32 0, i32 1')])
+        nir, header = lab.compile(air.assemble(source), lab.COMPUTE)
+        out = [lab.Buffer(bytes(16)) for _ in range(4)]
+        lab.dispatch(nir, header, lab.record(header, heap, {n: o.address for n, o in enumerate(out)}, {0: image}, {0: sampler}), (1, 1, 1), (1, 1, 1))
+        self.assertEqual([3.0, 3.0, 3.0, 2.0], [struct.unpack('<4f', o.bytes())[0] for o in out])
+
     def exchange(self, body, declarations, textures):
         """What a kernel of 64 threads leaves in three words each, after it had these textures."""
         source = air.kernel(body, [], ['i32'] * 3, declarations, extra=[
