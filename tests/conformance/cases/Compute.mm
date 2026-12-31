@@ -853,3 +853,234 @@ kernel void forever(device atomic_uint *rounds [[buffer(0)]]) {
     });
     expectWords(@"rounds", rounds, 64, ^uint32_t(uint32_t) { return 0; });
 }
+
+CASE("compute.quad-permute-and-reduce") {
+    // Check every quad permute and quad reduction operation on 64 threads (16 quads).
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+kernel void run(device const uint *in [[buffer(0)]], device uint *out [[buffer(1)]],
+                uint tid [[thread_position_in_grid]], ushort qid [[thread_index_in_quadgroup]]) {
+    uint v = in[tid];
+    uint o = tid * 16u;
+    out[o + 0] = quad_broadcast(v, 2);
+    out[o + 1] = quad_shuffle(v, uint(qid ^ 1));
+    out[o + 2] = quad_shuffle_xor(v, 3);
+    out[o + 3] = quad_shuffle_up(v, 1);
+    out[o + 4] = quad_shuffle_down(v, 1);
+    out[o + 5] = quad_shuffle_rotate_up(v, 1);
+    out[o + 6] = quad_shuffle_rotate_down(v, 1);
+    out[o + 7] = quad_sum(v);
+    out[o + 8] = quad_product(v);
+    out[o + 9] = quad_min(v);
+    out[o + 10] = quad_max(v);
+    out[o + 11] = quad_and(v);
+    out[o + 12] = quad_or(v);
+    out[o + 13] = quad_xor(v);
+    out[o + 14] = quad_prefix_exclusive_sum(v);
+    out[o + 15] = quad_prefix_inclusive_sum(v);
+}
+)metal");
+    const uint32_t n = 64;
+    std::vector<uint32_t> values(n);
+    for (uint32_t i = 0; i < n; i++) values[i] = (i % 7) + 1;
+    id<MTLBuffer> in = buffer(values), out = buffer(n * 16 * 4);
+    dispatch(state, MTLSizeMake(n, 1, 1), ^(id<MTLComputeCommandEncoder> enc) {
+        [enc setBuffer:in offset:0 atIndex:0];
+        [enc setBuffer:out offset:0 atIndex:1];
+    });
+    const uint32_t *got = contents<uint32_t>(out);
+    for (uint32_t t = 0; t < n; t++) {
+        const uint32_t base = t & ~3u, lane = t & 3u, o = t * 16u;
+        const uint32_t q[4] = {values[base], values[base + 1], values[base + 2], values[base + 3]};
+        const uint32_t sum = q[0] + q[1] + q[2] + q[3];
+        const uint32_t prod = q[0] * q[1] * q[2] * q[3];
+        const uint32_t mn = std::min({q[0], q[1], q[2], q[3]});
+        const uint32_t mx = std::max({q[0], q[1], q[2], q[3]});
+        const uint32_t an = q[0] & q[1] & q[2] & q[3];
+        const uint32_t or_ = q[0] | q[1] | q[2] | q[3];
+        const uint32_t xr = q[0] ^ q[1] ^ q[2] ^ q[3];
+        uint32_t ex = 0;
+        for (uint32_t k = 0; k < lane; k++) ex += q[k];
+        require(got[o + 0] == q[2], @"t=%u quad_broadcast got %u want %u", t, got[o + 0], q[2]);
+        require(got[o + 1] == q[lane ^ 1], @"t=%u quad_shuffle got %u want %u", t, got[o + 1], q[lane ^ 1]);
+        require(got[o + 2] == q[lane ^ 3], @"t=%u quad_shuffle_xor got %u want %u", t, got[o + 2], q[lane ^ 3]);
+        if (lane > 0) require(got[o + 3] == q[lane - 1], @"t=%u quad_shuffle_up got %u want %u", t, got[o + 3], q[lane - 1]);
+        if (lane < 3) require(got[o + 4] == q[lane + 1], @"t=%u quad_shuffle_down got %u want %u", t, got[o + 4], q[lane + 1]);
+        require(got[o + 5] == q[(lane + 3) & 3], @"t=%u quad_shuffle_rotate_up got %u want %u", t, got[o + 5], q[(lane + 3) & 3]);
+        require(got[o + 6] == q[(lane + 1) & 3], @"t=%u quad_shuffle_rotate_down got %u want %u", t, got[o + 6], q[(lane + 1) & 3]);
+        require(got[o + 7] == sum, @"t=%u quad_sum got %u want %u", t, got[o + 7], sum);
+        require(got[o + 8] == prod, @"t=%u quad_product got %u want %u", t, got[o + 8], prod);
+        require(got[o + 9] == mn, @"t=%u quad_min got %u want %u", t, got[o + 9], mn);
+        require(got[o + 10] == mx, @"t=%u quad_max got %u want %u", t, got[o + 10], mx);
+        require(got[o + 11] == an, @"t=%u quad_and got %u want %u", t, got[o + 11], an);
+        require(got[o + 12] == or_, @"t=%u quad_or got %u want %u", t, got[o + 12], or_);
+        require(got[o + 13] == xr, @"t=%u quad_xor got %u want %u", t, got[o + 13], xr);
+        require(got[o + 14] == ex, @"t=%u quad_prefix_exclusive_sum got %u want %u", t, got[o + 14], ex);
+        require(got[o + 15] == ex + q[lane], @"t=%u quad_prefix_inclusive_sum got %u want %u", t, got[o + 15], ex + q[lane]);
+    }
+}
+
+CASE("compute.uniform-and-relaxed-math") {
+    // Check uniform<T> values and a library compiled with MTLMathModeRelaxed.
+    MTLCompileOptions *options = [MTLCompileOptions new];
+    options.mathMode = MTLMathModeRelaxed;
+    NSError *error = nil;
+    id<MTLLibrary> lib = [device newLibraryWithSource:@R"metal(
+kernel void run(constant metal::uniform<uint> &k [[buffer(0)]], constant metal::uniform<float> &scale [[buffer(1)]],
+                device float *out [[buffer(2)]], uint tid [[thread_position_in_grid]]) {
+    float x = float(tid + uint(k));
+    out[tid] = (x * float(scale)) + float(uint(k));
+}
+)metal" options:options error:&error];
+    require(lib, @"relaxed math library failed: %@", error);
+    id<MTLComputePipelineState> state = kernel(lib, @"run");
+    const uint32_t k = 5;
+    const float scale = 1.5f;
+    id<MTLBuffer> bk = buffer(std::vector<uint32_t>{k}), bs = buffer(std::vector<float>{scale}), out = buffer(64 * 4);
+    dispatch(state, MTLSizeMake(64, 1, 1), ^(id<MTLComputeCommandEncoder> enc) {
+        [enc setBuffer:bk offset:0 atIndex:0];
+        [enc setBuffer:bs offset:0 atIndex:1];
+        [enc setBuffer:out offset:0 atIndex:2];
+    });
+    const float *got = contents<float>(out);
+    for (uint32_t i = 0; i < 64; i++) {
+        const float want = float(i + k) * scale + float(k);
+        require(fabsf(got[i] - want) < 1e-3f, @"tid=%u got %g want %g", i, got[i], want);
+    }
+}
+
+CASE("compute.bfloat-values") {
+    // Scalar and vector bfloat arithmetic and round-trip conversions on the GPU.
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+kernel void run(device const float4 *in [[buffer(0)]], device float4 *out [[buffer(1)]],
+                uint tid [[thread_position_in_grid]]) {
+    bfloat4 v = bfloat4(in[tid]);
+    bfloat s = bfloat(2.0f);
+    bfloat4 r = v * s + bfloat4(float4(1.0f, -0.5f, 0.25f, 0.0f));
+    out[tid] = float4(r);
+}
+)metal");
+    const uint32_t n = 16;
+    std::vector<Color> in(n);
+    for (uint32_t i = 0; i < n; i++) in[i] = {float(i), float(i) * 0.5f, -float(i), 3.0f};
+    id<MTLBuffer> bi = buffer(in), bo = buffer(n * 16);
+    dispatch(state, MTLSizeMake(n, 1, 1), ^(id<MTLComputeCommandEncoder> enc) {
+        [enc setBuffer:bi offset:0 atIndex:0];
+        [enc setBuffer:bo offset:0 atIndex:1];
+    });
+    const Color *got = contents<Color>(bo);
+    for (uint32_t i = 0; i < n; i++) {
+        const Color want = {in[i][0] * 2.0f + 1.0f, in[i][1] * 2.0f - 0.5f, in[i][2] * 2.0f + 0.25f, 6.0f};
+        for (int c = 0; c < 4; c++)
+            require(fabsf(got[i][c] - want[c]) < 0.25f, @"row %u.%d got %g want %g", i, c, got[i][c], want[c]);
+    }
+}
+
+CASE("compute.float-atomics") {
+    // Floating-point atomic add and sub on device memory.
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+kernel void run(device atomic_float *acc [[buffer(0)]], uint tid [[thread_position_in_grid]]) {
+    float v = float(tid + 1);
+    atomic_fetch_add_explicit(&acc[0], v, memory_order_relaxed);
+    atomic_fetch_sub_explicit(&acc[1], v, memory_order_relaxed);
+}
+)metal");
+    const std::vector<float> init = {0.0f, 1000.0f};
+    id<MTLBuffer> acc = buffer(init);
+    dispatch(state, MTLSizeMake(32, 1, 1), ^(id<MTLComputeCommandEncoder> enc) { [enc setBuffer:acc offset:0 atIndex:0]; });
+    const float *got = contents<float>(acc);
+    require(fabsf(got[0] - 528.0f) < 1e-2f, @"atomic float add got %g want 528", got[0]);
+    require(fabsf(got[1] - 472.0f) < 1e-2f, @"atomic float sub got %g want 472", got[1]);
+}
+
+CASE("compute.cube-readwrite-and-texture-array") {
+    // Read/write cube map texture and write to an array of 2D textures.
+    MTLTextureDescriptor *cd = textureDescriptor(MTLPixelFormatR32Uint, 4, 4, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    cd.textureType = MTLTextureTypeCube;
+    id<MTLTexture> cube = texture(cd);
+    std::vector<uint32_t> faceData(16, 10);
+    for (NSUInteger f = 0; f < 6; f++) fill(cube, faceData.data(), 4, 0, f);
+
+    std::vector<id<MTLTexture>> arr(3);
+    for (int i = 0; i < 3; i++) arr[i] = texture(textureDescriptor(MTLPixelFormatR32Uint, 4, 4, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite));
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+kernel void run(texturecube<uint, access::read_write> cube [[texture(0)]],
+                array<texture2d<uint, access::write>, 3> out [[texture(1)]],
+                uint3 at [[thread_position_in_grid]]) {
+    if (at.z < 6) {
+        uint v = cube.read(at.xy, at.z).x;
+        cube.write(uint4(v + at.z + at.x * 10u + at.y * 100u, 0, 0, 0), at.xy, at.z);
+    }
+    if (at.z < 3) {
+        out[at.z].write(uint4((at.z + 1u) * 1000u + at.y * 10u + at.x, 0, 0, 0), at.xy);
+    }
+}
+)metal");
+    dispatch(state, MTLSizeMake(4, 4, 6), ^(id<MTLComputeCommandEncoder> enc) {
+        [enc setTexture:cube atIndex:0];
+        [enc setTextures:arr.data() withRange:NSMakeRange(1, 3)];
+    });
+    for (NSUInteger f = 0; f < 6; f++) {
+        const auto got = read<uint32_t>(cube, 0, f);
+        for (NSUInteger y = 0; y < 4; y++)
+            for (NSUInteger x = 0; x < 4; x++)
+                require(got[y * 4 + x] == uint32_t(10 + f + x * 10 + y * 100), @"cube f=%lu (%lu,%lu) got %u", f, x, y, got[y * 4 + x]);
+    }
+    for (int i = 0; i < 3; i++) {
+        const auto got = read<uint32_t>(arr[i]);
+        for (NSUInteger y = 0; y < 4; y++)
+            for (NSUInteger x = 0; x < 4; x++)
+                require(got[y * 4 + x] == uint32_t((i + 1) * 1000 + y * 10 + x), @"arr[%d] (%lu,%lu) got %u", i, x, y, got[y * 4 + x]);
+    }
+}
+
+CASE("compute.texture-and-cube-atomics") {
+    // 32-bit texture atomics on 2D, cube, and cube array textures.
+    MTLTextureDescriptor *d2 = textureDescriptor(MTLPixelFormatR32Uint, 4, 4, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    MTLTextureDescriptor *dc = textureDescriptor(MTLPixelFormatR32Uint, 4, 4, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    dc.textureType = MTLTextureTypeCube;
+    MTLTextureDescriptor *dca = textureDescriptor(MTLPixelFormatR32Uint, 4, 4, MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite);
+    dca.textureType = MTLTextureTypeCubeArray;
+    dca.arrayLength = 2;
+    id<MTLTexture> t2 = texture(d2), tc = texture(dc), tca = texture(dca);
+    std::vector<uint32_t> zeros(16, 0), big(16, 100);
+    fill(t2, zeros.data(), 4);
+    for (NSUInteger f = 0; f < 6; f++) fill(tc, zeros.data(), 4, 0, f);
+    for (NSUInteger f = 0; f < 12; f++) fill(tca, zeros.data(), 4, 0, f);
+    fill(t2, big.data(), 4);
+    id<MTLComputePipelineState> state = kernel(@R"metal(
+kernel void run(texture2d<uint, access::read_write> t2 [[texture(0)]],
+                texturecube<uint, access::read_write> tc [[texture(1)]],
+                texturecube_array<uint, access::read_write> tca [[texture(2)]],
+                uint tid [[thread_position_in_grid]]) {
+    uint2 p = uint2(0, 0);
+    t2.atomic_fetch_add(p, 1u);
+    t2.atomic_fetch_min(uint2(1, 0), tid + 5u);
+    t2.atomic_fetch_max(uint2(2, 0), tid + 1u);
+    t2.atomic_fetch_or(uint2(3, 0), 1u << (tid & 15u));
+    t2.atomic_fetch_xor(uint2(0, 1), 1u);
+    t2.atomic_fetch_sub(uint2(1, 1), 1u);
+    tc.atomic_fetch_add(p, tid % 6u, 1u);
+    tca.atomic_fetch_add(p, tid % 6u, (tid / 6u) % 2u, 1u);
+}
+)metal");
+    dispatch(state, MTLSizeMake(24, 1, 1), ^(id<MTLComputeCommandEncoder> enc) {
+        [enc setTexture:t2 atIndex:0];
+        [enc setTexture:tc atIndex:1];
+        [enc setTexture:tca atIndex:2];
+    });
+    const auto g2 = read<uint32_t>(t2);
+    require(g2[0] == 124, @"t2 add got %u want 124", g2[0]);
+    require(g2[1] == 5, @"t2 min got %u want 5", g2[1]);
+    require(g2[2] == 100, @"t2 max got %u want 100", g2[2]);
+    require(g2[3] == (100u | 0xffffu), @"t2 or got %x", g2[3]);
+    require(g2[4] == 100, @"t2 xor got %u want 100", g2[4]);
+    require(g2[5] == 76, @"t2 sub got %u want 76", g2[5]);
+    for (NSUInteger f = 0; f < 6; f++) {
+        const auto gc = read<uint32_t>(tc, 0, f);
+        require(gc[0] == 4, @"tc face %lu got %u want 4", f, gc[0]);
+    }
+    for (NSUInteger s = 0; s < 12; s++) {
+        const auto gca = read<uint32_t>(tca, 0, s);
+        require(gca[0] == 2, @"tca slice %lu got %u want 2", s, gca[0]);
+    }
+}

@@ -30,17 +30,17 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 
 | 家族 | ✅ | 🔵 | 🟡 | ⬜ | ⛔ | ⚙️ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Apple 2 | 19 | 7 | 1 | 1 | 0 | 2 |
+| Apple 2 | 20 | 6 | 1 | 1 | 0 | 2 |
 | Apple 3 | 13 | 1 | 4 | 0 | 0 | 1 |
-| Apple 4 | 7 | 3 | 2 | 0 | 0 | 0 |
+| Apple 4 | 10 | 0 | 2 | 0 | 0 | 0 |
 | Apple 5 | 5 | 1 | 2 | 0 | 0 | 1 |
-| Apple 6 | 8 | 4 | 6 | 2 | 0 | 0 |
-| Apple 7 | 18 | 4 | 3 | 2 | 0 | 1 |
+| Apple 6 | 11 | 1 | 6 | 2 | 0 | 0 |
+| Apple 7 | 20 | 2 | 3 | 2 | 0 | 1 |
 | Apple 8 | 4 | 0 | 1 | 1 | 0 | 0 |
 | Apple 9 | 6 | 1 | 1 | 3 | 0 | 1 |
-| Apple 10 | 0 | 4 | 1 | 2 | 0 | 0 |
+| Apple 10 | 1 | 3 | 1 | 2 | 0 | 0 |
 | Apple 11 | 0 | 0 | 0 | 2 | 2 | 0 |
-| **合计** | **80** | **25** | **21** | **13** | **2** | **6** |
+| **合计** | **90** | **15** | **21** | **13** | **2** | **6** |
 
 ### Apple 2
 
@@ -51,7 +51,6 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Sampler maximum anisotropy | 🔵 | 没有用例设置 maxAnisotropy。 | | |
 | 16-bit unsigned integer coordinates | 🔵 | 没有用例用 ushort 坐标读写贴图。 | | |
 | MSAA blits | 🔵 | 没有用例在多重采样贴图之间复制。 | | |
-| Uniform type | 🔵 | 没有测试用到 `uniform<T>`。 | | |
 | Fast resource loading | 🔵 | 没有用例加载文件。 | | |
 | Depth sample compare bias and gradient | 🔵 | 比较采样只核对过指定层级，没有核对偏移和梯度。 | | |
 | Nonprivate depth stencil textures | 🔵 | 用例里的深度贴图都是 private 或 memoryless。 | | |
@@ -74,6 +73,7 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Extract, insert, and reverse bits | ✅ | | | `arithmetic.integers` |
 | SIMD barrier | ✅ | | | `simdgroups.rows-of-a-threadgroup` |
 | Argument buffers tier 1 | ✅ | | | `arguments.encoder`、`arguments.descriptors` |
+| Uniform type | ✅ | | | `compute.uniform-and-relaxed-math` |
 | Texture swizzle | ✅ | | | `texture.swizzles` |
 | Placement heap | ✅ | | | `heap.placement`、`heap.aliases-share-memory` |
 
@@ -107,16 +107,16 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | --- | :---: | --- | --- | --- |
 | Imageblocks | 🟡 | alias_implicit_imageblock，以及和深度或模板一起返回的显式 imageblock。 | [#67](https://github.com/yzddmr6/TurnipMetal/issues/67) | `tile.imageblock`、`tile.explicit-imageblock`、`tile.samples-and-layers`、`compute.imageblocks` |
 | Tile shaders | 🟡 | 用片元函数作瓦片函数，MetalFX 插帧需要它。 | [#69](https://github.com/yzddmr6/TurnipMetal/issues/69) | `tile.threadgroup-memory`、`tile.reduction`、`tile.same-pipeline`、`tile.parallel-encoders`、`tile.draws-in-a-corner`、`tile.metal-4`、`texture.formats-tile-function` |
-| Quad-scoped permute operations | 🔵 | quad_broadcast 和 quad_shuffle 没有全部核对。 | | |
-| Read/write cube map textures in functions | 🔵 | 读和写分别测过，没有测 access::read_write。 | | |
-| Relaxed math | 🔵 | 没有用例设置 MTLMathModeRelaxed。 | | |
 | Cube map texture arrays | ✅ | | | `texture.dimensions-read`、`texture.dimensions-write` |
 | Read/write textures in functions | ✅ | | | `texture.read-write-access`、`blend.raster-order` |
 | Imageblock sample coverage control | ✅ | | | `tile.samples-and-layers`、`tile.packed-formats` |
 | Post-depth coverage | ✅ | | | `msaa.coverage-behind-the-tests` |
+| Quad-scoped permute operations | ✅ | | | `compute.quad-permute-and-reduce` |
 | Raster order groups | ✅ | | | `blend.raster-order` |
 | Nonuniform threadgroup size | ✅ | | | `compute.thread-positions` |
+| Read/write cube map textures in functions | ✅ | | | `compute.cube-readwrite-and-texture-array` |
 | Dynamic stride for attribute buffers | ✅ | | | `vertex.stride-given-with-the-buffer`、`compute.stage-input-strides`、`indirect-commands.strides-of-their-buffers` |
+| Relaxed math | ✅ | | | `compute.uniform-and-relaxed-math` |
 
 ### Apple 5
 
@@ -136,33 +136,31 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 
 | 功能 | 状态 | 缺什么 | 正在做 | 用例 |
 | --- | :---: | --- | --- | --- |
-| Array of textures (write) | 🔵 | 用例只写单张贴图，没有写贴图数组。 | | |
 | Sparse textures | 🟡 | 不支持瓦片的访问计数。 | | `sparse.mapped`、`sparse.lost`、`sparse.tail`、`sparse.indirect`、`sparse.moved`、`sparse.kinds`、`sparse.drawn`、`sparse.asked`、`sparse.streamed`、`sparse.refused` |
 | Variable rasterization rate | 🟡 | 一张速率图只有一层；画面保持原尺寸；多层或超过 4 个采样的渲染通道不使用速率图。 | | `raster.rate-map` |
 | Vertex amplification | 🟡 | 不能与曲面细分、网格着色器同用；片元函数也不能同时读 amplification_id 和颜色附件。 | | `raster.vertex-amplification`、`raster.amplified-views`、`raster.amplified-patches-and-meshes` |
 | Ray tracing in compute pipelines | 🟡 | 运动模糊、曲线，以及把加速结构写进文件。 | | `ray-tracing.triangles`、`ray-tracing.instances`、`ray-tracing.levels`、`ray-tracing.queries`、`ray-tracing.intersection-functions`、`ray-tracing.refit`、`ray-tracing.compaction` |
 | Ray tracing in render pipelines | 🟡 | 缺口与计算函数相同。只核对过片元函数，没有核对顶点和瓦片函数。 | | `ray-tracing.in-a-fragment-function` |
-| Texture atomics | 🔵 | 32 位操作只核对过比较并交换。 | | |
-| MTLDataType.bfloat (brain float) scalar and vector cases | 🔵 | 只有编译器测试，没有真机用例。 | | |
 | Global built-ins and bindings | 🟡 | 只支持计算函数的全局内建变量；缺顶点和片元函数的，以及程序作用域的缓冲和贴图。 | | |
 | Memory coherence for textures and buffers in shaders | 🔵 | 没有任何测试。 | | |
 | Per-pipeline shader validation | ⬜ | 驱动没有相应的处理。 | | |
 | Shader logging | ⬜ | 输出日志的着色器不能编译。 | | |
+| Array of textures (write) | ✅ | | | `compute.cube-readwrite-and-texture-array` |
 | Argument buffers tier 2 | ✅ | | | `arguments.pointers`、`arguments.textures-and-samplers`、`function.tables-in-argument-buffers` |
 | Quad-scoped ballot operation | ✅ | | | `simdgroups.quads-alone` |
 | SIMD-scoped permute operations | ✅ | | | `simdgroups.every-function` |
 | Render dynamic libraries | ✅ | | | `library.dynamic-in-draws` |
 | Compute dynamic libraries | ✅ | | | `library.dynamic`、`library.dynamic-from-files`、`library.dynamic-under-a-table`、`metal4.dynamic-libraries` |
+| Texture atomics | ✅ | | | `compute.texture-and-cube-atomics` |
 | Function pointers in compute pipelines | ✅ | | | `function.visible-tables`、`function.tables-of-names`、`function.recursion-through-a-table`、`function.groups`、`function.binary-functions` |
 | Function pointers in render pipelines | ✅ | | | `function.tables-in-draws` |
+| MTLDataType.bfloat (brain float) scalar and vector cases | ✅ | | | `compute.bfloat-values` |
 | Residency sets | ✅ | | | `heap.residency-sets` |
 
 ### Apple 7
 
 | 功能 | 状态 | 缺什么 | 正在做 | 用例 |
 | --- | :---: | --- | --- | --- |
-| Quad-scoped reduction operations | 🔵 | 只核对过 quad_sum。 | | |
-| Floating-point atomics | 🔵 | 只有编译器测试，没有真机用例。 | | |
 | Command allocators | 🟡 | allocatedSize 总是返回 0。 | | `metal4.frames-in-flight` |
 | Machine learning encoding | 🔵 | 没有用例创建机器学习编码器。 | | |
 | Tensors | 🟡 | 不支持多平面的张量。 | | `tensors.bytes`、`tensors.types`、`tensors.shader`、`tensors.sliced`、`tensors.of-a-pointer`、`tensors.copied`、`tensors.refused` |
@@ -172,12 +170,14 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Generic address space | ⬜ | 还没有写。 | | |
 | Border color | ✅ | | | `sampler.address-modes-and-filters` |
 | Layered rendering to multisample textures | ✅ | | | `tile.samples-and-layers`、`msaa.depth-and-stencil-resolve` |
+| Quad-scoped reduction operations | ✅ | | | `compute.quad-permute-and-reduce` |
 | SIMD-scoped reduction operations | ✅ | | | `simdgroups.every-function` |
 | SIMD-scoped matrix multiply operations | ✅ | | | `simdgroups.matrices` |
 | Primitive ID | ✅ | | | `fragment.primitive-id-and-barycentrics` |
 | Barycentric coordinates | ✅ | | | `fragment.primitive-id-and-barycentrics` |
 | Mesh shading | ✅ | | | `meshes.threads-share-a-mesh`、`meshes.primitives-with-data-of-their-own`、`meshes.objects-launch-them-in-order`、`meshes.a-thousand-of-every-size`、`meshes.among-other-draws`、`metal4.meshes`、`meshes.between-other-passes`、`meshes.more-than-there-is-memory-for`、`meshes.object-threads-of-a-grid`、`meshes.points-lines-and-clip-distances`、`meshes.waiting-for-each-other`、`meshes.what-pipelines-answer` |
 | MetalFX temporal upscaling | ⚙️ | 系统框架自带着色器，要求 Apple 7。 | [#67](https://github.com/yzddmr6/TurnipMetal/issues/67) | |
+| Floating-point atomics | ✅ | | | `compute.float-atomics` |
 | Fragment visibility count accumulation | ✅ | | | `fragment.visibility-results-add-up`、`metal4.visibility-results-add-up` |
 | Argument tables | ✅ | | | `metal4.tables-as-they-are-at-each-draw`、`metal4.pictures-in-a-table`、`metal4.vertices-by-address` |
 | Decoupled command queues and command buffers | ✅ | | | `metal4.order`、`metal4.events`、`metal4.feedback`、`metal4.pass-in-parts`、`metal4.frames-in-flight` |
@@ -227,8 +227,8 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Access to pre-raster per-vertex values | ⬜ | 还没有写。硬件可以：重心坐标读的就是这些输入。 | | |
 | Depth bounds testing | 🔵 | 没有用例设置深度范围。 | | |
 | Indirect command buffer support for raster and depth/stencil state | ⬜ | 除非命令全部沿用编码器的状态，否则报错。 | | |
-| Atomics on cube map and cube map array textures | 🔵 | 没有用例对立方体贴图做原子操作。 | | |
 | Universal texture compression | 🟡 | CPU 可读的贴图、稀疏贴图、带多级渐远的三维贴图、RGB9E5 和 Stencil8 不压缩。 | | |
+| Atomics on cube map and cube map array textures | ✅ | | | `compute.texture-and-cube-atomics` |
 
 ### Apple 11
 

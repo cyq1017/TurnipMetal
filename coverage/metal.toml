@@ -34,7 +34,7 @@ apple2 = [
   { name = "Extract, insert, and reverse bits", status = "tested", cases = ["arithmetic.integers"] },
   { name = "SIMD barrier", status = "tested", cases = ["simdgroups.rows-of-a-threadgroup"] },
   { name = "Argument buffers tier 1", status = "tested", cases = ["arguments.encoder", "arguments.descriptors"] },
-  { name = "Uniform type", status = "untested", en = "No test uses `uniform<T>`.", zh = "没有测试用到 `uniform<T>`。" },
+  { name = "Uniform type", status = "tested", cases = ["compute.uniform-and-relaxed-math"] },
   { name = "Texture swizzle", status = "tested", cases = ["texture.swizzles"] },
   { name = "Placement heap", status = "tested", cases = ["heap.placement", "heap.aliases-share-memory"] },
   { name = "Fast resource loading", status = "untested", en = "No case loads a file.", zh = "没有用例加载文件。" },
@@ -71,12 +71,12 @@ apple4 = [
   { name = "Tile shaders", status = "partial", cases = ["tile.threadgroup-memory", "tile.reduction", "tile.same-pipeline", "tile.parallel-encoders", "tile.draws-in-a-corner", "tile.metal-4", "texture.formats-tile-function"], en = "A fragment function as the tile function. MetalFX frame interpolation needs it.", zh = "用片元函数作瓦片函数，MetalFX 插帧需要它。", open = 69 },
   { name = "Imageblock sample coverage control", status = "tested", cases = ["tile.samples-and-layers", "tile.packed-formats"] },
   { name = "Post-depth coverage", status = "tested", cases = ["msaa.coverage-behind-the-tests"] },
-  { name = "Quad-scoped permute operations", status = "untested", en = "quad_broadcast and quad_shuffle are not all checked.", zh = "quad_broadcast 和 quad_shuffle 没有全部核对。" },
+  { name = "Quad-scoped permute operations", status = "tested", cases = ["compute.quad-permute-and-reduce"] },
   { name = "Raster order groups", status = "tested", cases = ["blend.raster-order"] },
   { name = "Nonuniform threadgroup size", status = "tested", cases = ["compute.thread-positions"] },
-  { name = "Read/write cube map textures in functions", status = "untested", en = "Reading and writing cubes are checked apart, access::read_write is not.", zh = "读和写分别测过，没有测 access::read_write。" },
+  { name = "Read/write cube map textures in functions", status = "tested", cases = ["compute.cube-readwrite-and-texture-array"] },
   { name = "Dynamic stride for attribute buffers", status = "tested", cases = ["vertex.stride-given-with-the-buffer", "compute.stage-input-strides", "indirect-commands.strides-of-their-buffers"] },
-  { name = "Relaxed math", status = "untested", en = "No case sets MTLMathModeRelaxed.", zh = "没有用例设置 MTLMathModeRelaxed。" },
+  { name = "Relaxed math", status = "tested", cases = ["compute.uniform-and-relaxed-math"] },
 ]
 
 apple5 = [
@@ -92,7 +92,7 @@ apple5 = [
 ]
 
 apple6 = [
-  { name = "Array of textures (write)", status = "untested", en = "Single textures are written, never an array of them.", zh = "用例只写单张贴图，没有写贴图数组。" },
+  { name = "Array of textures (write)", status = "tested", cases = ["compute.cube-readwrite-and-texture-array"] },
   { name = "Argument buffers tier 2", status = "tested", cases = ["arguments.pointers", "arguments.textures-and-samplers", "function.tables-in-argument-buffers"] },
   { name = "Quad-scoped ballot operation", status = "tested", cases = ["simdgroups.quads-alone"] },
   { name = "SIMD-scoped permute operations", status = "tested", cases = ["simdgroups.every-function"] },
@@ -103,10 +103,10 @@ apple6 = [
   { name = "Compute dynamic libraries", status = "tested", cases = ["library.dynamic", "library.dynamic-from-files", "library.dynamic-under-a-table", "metal4.dynamic-libraries"] },
   { name = "Ray tracing in compute pipelines", status = "partial", cases = ["ray-tracing.triangles", "ray-tracing.instances", "ray-tracing.levels", "ray-tracing.queries", "ray-tracing.intersection-functions", "ray-tracing.refit", "ray-tracing.compaction"], en = "Motion, curves, and structures written to files.", zh = "运动模糊、曲线，以及把加速结构写进文件。" },
   { name = "Ray tracing in render pipelines", status = "partial", cases = ["ray-tracing.in-a-fragment-function"], en = "The gaps are those of kernels. Only a fragment function is checked, not a vertex or tile function.", zh = "缺口与计算函数相同。只核对过片元函数，没有核对顶点和瓦片函数。" },
-  { name = "Texture atomics", status = "untested", en = "Of the 32-bit operations only compare-and-exchange is checked.", zh = "32 位操作只核对过比较并交换。" },
+  { name = "Texture atomics", status = "tested", cases = ["compute.texture-and-cube-atomics"] },
   { name = "Function pointers in compute pipelines", status = "tested", cases = ["function.visible-tables", "function.tables-of-names", "function.recursion-through-a-table", "function.groups", "function.binary-functions"] },
   { name = "Function pointers in render pipelines", status = "tested", cases = ["function.tables-in-draws"] },
-  { name = "MTLDataType.bfloat (brain float) scalar and vector cases", status = "untested", en = "Checked by the compiler's tests, not on the device.", zh = "只有编译器测试，没有真机用例。" },
+  { name = "MTLDataType.bfloat (brain float) scalar and vector cases", status = "tested", cases = ["compute.bfloat-values"] },
   { name = "Global built-ins and bindings", status = "partial", en = "Built-ins of kernels only. Those of vertex and fragment functions, and buffers and textures at program scope, are missing.", zh = "只支持计算函数的全局内建变量；缺顶点和片元函数的，以及程序作用域的缓冲和贴图。" },
   { name = "Memory coherence for textures and buffers in shaders", status = "untested", en = "No test of any kind.", zh = "没有任何测试。" },
   { name = "Per-pipeline shader validation", status = "missing", en = "The driver does nothing for it.", zh = "驱动没有相应的处理。" },
@@ -117,14 +117,14 @@ apple6 = [
 apple7 = [
   { name = "Border color", status = "tested", cases = ["sampler.address-modes-and-filters"] },
   { name = "Layered rendering to multisample textures", status = "tested", cases = ["tile.samples-and-layers", "msaa.depth-and-stencil-resolve"] },
-  { name = "Quad-scoped reduction operations", status = "untested", en = "Only quad_sum is checked.", zh = "只核对过 quad_sum。" },
+  { name = "Quad-scoped reduction operations", status = "tested", cases = ["compute.quad-permute-and-reduce"] },
   { name = "SIMD-scoped reduction operations", status = "tested", cases = ["simdgroups.every-function"] },
   { name = "SIMD-scoped matrix multiply operations", status = "tested", cases = ["simdgroups.matrices"] },
   { name = "Primitive ID", status = "tested", cases = ["fragment.primitive-id-and-barycentrics"] },
   { name = "Barycentric coordinates", status = "tested", cases = ["fragment.primitive-id-and-barycentrics"] },
   { name = "Mesh shading", status = "tested", cases = ["meshes.threads-share-a-mesh", "meshes.primitives-with-data-of-their-own", "meshes.objects-launch-them-in-order", "meshes.a-thousand-of-every-size", "meshes.among-other-draws", "metal4.meshes", "meshes.between-other-passes", "meshes.more-than-there-is-memory-for", "meshes.object-threads-of-a-grid", "meshes.points-lines-and-clip-distances", "meshes.waiting-for-each-other", "meshes.what-pipelines-answer"] },
   { name = "MetalFX temporal upscaling", status = "system", en = "The framework's own shaders. It asks for Apple7.", zh = "系统框架自带着色器，要求 Apple 7。", open = 67 },
-  { name = "Floating-point atomics", status = "untested", en = "Checked by the compiler's tests, not on the device.", zh = "只有编译器测试，没有真机用例。" },
+  { name = "Floating-point atomics", status = "tested", cases = ["compute.float-atomics"] },
   { name = "Fragment visibility count accumulation", status = "tested", cases = ["fragment.visibility-results-add-up", "metal4.visibility-results-add-up"] },
   { name = "Argument tables", status = "tested", cases = ["metal4.tables-as-they-are-at-each-draw", "metal4.pictures-in-a-table", "metal4.vertices-by-address"] },
   { name = "Command allocators", status = "partial", cases = ["metal4.frames-in-flight"], en = "allocatedSize always answers 0.", zh = "allocatedSize 总是返回 0。" },
@@ -175,7 +175,7 @@ apple10 = [
   { name = "Access to pre-raster per-vertex values", status = "missing", en = "Not written yet. The GPU can: barycentric coordinates read the same inputs.", zh = "还没有写。硬件可以：重心坐标读的就是这些输入。" },
   { name = "Depth bounds testing", status = "untested", en = "No case sets the bounds.", zh = "没有用例设置深度范围。" },
   { name = "Indirect command buffer support for raster and depth/stencil state", status = "missing", en = "Refused, unless the commands take all such state from the encoder.", zh = "除非命令全部沿用编码器的状态，否则报错。" },
-  { name = "Atomics on cube map and cube map array textures", status = "untested", en = "No case does an atomic operation on a cube.", zh = "没有用例对立方体贴图做原子操作。" },
+  { name = "Atomics on cube map and cube map array textures", status = "tested", cases = ["compute.texture-and-cube-atomics"] },
   { name = "Universal texture compression", status = "partial", en = "Textures that the CPU reads, sparse ones, volumes with mipmaps, RGB9E5 and Stencil8 stay uncompressed.", zh = "CPU 可读的贴图、稀疏贴图、带多级渐远的三维贴图、RGB9E5 和 Stencil8 不压缩。" },
 ]
 
