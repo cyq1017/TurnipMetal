@@ -206,6 +206,48 @@ class Moves(unittest.TestCase):
                     words = run(size + pointers + MOVE.format(name, 1, 1, '%to', '%of', '%size'), list(struct.unpack('<20i', held)))
                     self.assertEqual(bytes(want), struct.pack('<20i', *words))
 
+    def test_a_slice_of_a_resource_array(self):
+        extra = [('ptr %arr', '!"air.buffer", !"air.location_index", i32 2, i32 3, !"air.read"')]
+        decls = """declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memcpy.p1.p0.i64(ptr addrspace(1), ptr, i64, i1)"""
+        for kind, count_expr in (('memcpy', 'i64 16'), ('memmove', 'i64 16'), ('memcpy', 'i64 %len')):
+            with self.subTest((kind, count_expr)):
+                body = f"""%copy = alloca [2 x ptr addrspace(1)]
+%slice = getelementptr ptr addrspace(1), ptr %arr, i64 1
+%len = zext i32 %x0 to i64
+call void @llvm.{kind}.p0.p0.i64(ptr align 8 %copy, ptr align 8 %slice, {count_expr}, i1 false)
+%e0 = getelementptr [2 x ptr addrspace(1)], ptr %copy, i64 0, i64 0
+%e1 = getelementptr [2 x ptr addrspace(1)], ptr %copy, i64 0, i64 1
+%src0 = load ptr addrspace(1), ptr %e0
+%src1 = load ptr addrspace(1), ptr %e1
+%v0 = load i32, ptr addrspace(1) %src0
+%v1 = load i32, ptr addrspace(1) %src1
+%r0 = add i32 %v0, %v1"""
+                nir, header = lab.compile(air.assemble(air.kernel(body, ['i32'], ['i32'], decls, extra=extra)), lab.COMPUTE)
+                sz = lab.Buffer(air.pack('i32', [16]))
+                out = lab.Buffer(bytes(4))
+                srcs = [lab.Buffer(air.pack('i32', [v])) for v in (10, 200, 3000)]
+                buffers = {0: sz.address, 1: out.address, 2: srcs[0].address, 3: srcs[1].address, 4: srcs[2].address}
+                lab.dispatch(nir, header, lab.record(header, lab.Heap(), buffers), (1, 1, 1), (1, 1, 1))
+                self.assertEqual([3200], air.unpack('i32', out.bytes()))
+
+        dev_body = """%slice = getelementptr ptr addrspace(1), ptr %arr, i64 1
+call void @llvm.memcpy.p1.p0.i64(ptr addrspace(1) %p0, ptr align 8 %slice, i64 16, i1 false)
+%r0 = load i64, ptr addrspace(1) %p0"""
+        nir, header = lab.compile(air.assemble(air.kernel(dev_body, ['i64'], ['i64'], decls, extra=extra)), lab.COMPUTE)
+        dst, out = lab.Buffer(bytes(16)), lab.Buffer(bytes(8))
+        srcs = [lab.Buffer(air.pack('i32', [v])) for v in (1, 2, 3)]
+        buffers = {0: dst.address, 1: out.address, 2: srcs[0].address, 3: srcs[1].address, 4: srcs[2].address}
+        lab.dispatch(nir, header, lab.record(header, lab.Heap(), buffers), (1, 1, 1), (1, 1, 1))
+        self.assertEqual([srcs[1].address, srcs[2].address], list(struct.unpack('<2Q', dst.bytes())))
+
+        bad = """%copy = alloca i32
+call void @llvm.memcpy.p0.p0.i64(ptr align 4 %copy, ptr align 8 %arr, i64 4, i1 false)
+%r0 = load i32, ptr %copy"""
+        with self.assertRaisesRegex(lab.Refused, 'partial copy'):
+            lab.compile(air.assemble(air.kernel(bad, [], ['i32'], decls, extra=extra)), lab.COMPUTE)
+
 
 class Accesses(unittest.TestCase):
     """The loads and stores that Apple's own libraries ask of the GPU."""

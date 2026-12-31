@@ -349,6 +349,18 @@ static nir_deref_instr *element(nir_builder *b, nir_deref_instr *array, nir_def 
 void Translator::copy(const llvm::Value *to, const llvm::Value *from, const llvm::Value *size, unsigned toAlign, unsigned fromAlign, bool overlapping) {
     auto *known = dyn_cast<llvm::ConstantInt>(size);
     const uint64_t bytes = known ? known->getZExtValue() : UINT32_MAX;     // else one at a time
+    if (mode(from) == nir_var_uniform) {
+        if (known && bytes % 8) throw Refusal("A partial copy of an array of resources is not supported");
+        auto *word = llvm::Type::getInt64Ty(module.getContext());
+        auto *source = deref(from, word, 8), *target = deref(to, word, toAlign);
+        nir_def *count = known ? nir_imm_int(&b, bytes / 8) : nir_ushr_imm(&b, nir_u2u32(&b, def(size)), 3);
+        repeat(count, [&](nir_def *n) {
+            nir_deref_instr *src = nir_build_deref_ptr_as_array(&b, source, nir_u2uN(&b, n, source->def.bit_size));
+            nir_deref_instr *dst = nir_build_deref_ptr_as_array(&b, target, nir_u2uN(&b, n, target->def.bit_size));
+            nir_store_deref(&b, dst, nir_load_deref(&b, src), 1);
+        });
+        return;
+    }
     if (mode(from) == nir_var_mem_constant) tablesAmongBuffers |= addressesInTables;
     const auto reads = gl_access_qualifier(access(from, bytes));
     overlapping &= to->getType() == from->getType();   // else in different memory
