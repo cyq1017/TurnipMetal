@@ -4,6 +4,7 @@
 
 #include <list>
 #include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/IR/Constants.h>
 #include <llvm/IR/DebugInfo.h>
 #include <llvm/IR/Module.h>
 #include <llvm/Support/Endian.h>
@@ -29,6 +30,28 @@ llvm::StringRef bitcodeOf(llvm::StringRef file) {
     return file.substr(at, bytes);
 }
 
+llvm::Constant *reshape(llvm::Constant *value, llvm::Type *to) {
+    if (value->getType() == to) return value;
+    if (llvm::isa<llvm::PoisonValue>(value)) return llvm::PoisonValue::get(to);
+    if (llvm::isa<llvm::UndefValue>(value)) return llvm::UndefValue::get(to);
+    if (value->isNullValue()) return llvm::Constant::getNullValue(to);
+    if (auto *structure = llvm::dyn_cast<llvm::StructType>(to)) {
+        llvm::SmallVector<llvm::Constant *, 8> elements;
+        elements.reserve(structure->getNumElements());
+        for (unsigned i = 0; i < structure->getNumElements(); ++i)
+            elements.push_back(reshape(value->getAggregateElement(i), structure->getElementType(i)));
+        return llvm::ConstantStruct::get(structure, elements);
+    }
+    if (auto *array = llvm::dyn_cast<llvm::ArrayType>(to)) {
+        llvm::SmallVector<llvm::Constant *, 8> elements;
+        elements.reserve(array->getNumElements());
+        for (unsigned i = 0; i < array->getNumElements(); ++i)
+            elements.push_back(reshape(value->getAggregateElement(i), array->getElementType()));
+        return llvm::ConstantArray::get(array, elements);
+    }
+    return value;
+}
+
 // Copies out of a library what a module needs of it.
 class Library final : llvm::ValueMaterializer {
 public:
@@ -51,9 +74,11 @@ public:
     bool define(llvm::GlobalVariable &declared) {
         auto *value = declared.hasLocalLinkage() ? nullptr : exported(library->getNamedGlobal(declared.getName()));
         if (!value) return false;
+        if (declared.getAddressSpace() != value->getAddressSpace() || !sameShape(declared.getValueType(), value->getValueType()))
+            throw Refusal("A dynamic library has another " + declared.getName().str());
         map[value] = &declared;
         declared.setConstant(value->isConstant());
-        declared.setInitializer(mapped(value->getInitializer()));
+        declared.setInitializer(reshape(mapped(value->getInitializer()), declared.getValueType()));
         initialize();
         return true;
     }
@@ -72,16 +97,38 @@ private:
     }
     llvm::Constant *mapped(const llvm::Constant *value) { return llvm::MapValue(value, map, llvm::RF_None, nullptr, this); }
 
+    void freeName(llvm::StringRef name) {
+        if (auto *existing = module.getNamedValue(name); existing && existing->hasLocalLinkage())
+            existing->setName("local." + name);
+    }
+
     llvm::Value *materialize(llvm::Value *value) override {
         if (auto *f = llvm::dyn_cast<llvm::Function>(value)) {
-            if (f->isDeclaration()) return module.getOrInsertFunction(f->getName(), f->getFunctionType(), f->getAttributes()).getCallee();
+            if (f->isDeclaration()) {
+                freeName(f->getName());
+                if (auto *known = module.getNamedValue(f->getName())) {
+                    auto *existing = llvm::dyn_cast<llvm::Function>(known);
+                    if (!existing || !sameShape(existing->getFunctionType(), f->getFunctionType()))
+                        throw Refusal("A dynamic library has another " + f->getName().str());
+                    return existing;
+                }
+                return module.getOrInsertFunction(f->getName(), f->getFunctionType(), f->getAttributes()).getCallee();
+            }
             auto *copy = llvm::Function::Create(f->getFunctionType(), llvm::GlobalValue::InternalLinkage, f->getName(), module);
             copied[copy] = f;
             return copy;
         }
         auto *g = llvm::dyn_cast<llvm::GlobalVariable>(value);
         if (!g) return nullptr;
-        if (auto *known = g->isDeclaration() ? module.getNamedGlobal(g->getName()) : nullptr) return known;
+        if (g->isDeclaration()) {
+            freeName(g->getName());
+            if (auto *known = module.getNamedValue(g->getName())) {
+                auto *existing = llvm::dyn_cast<llvm::GlobalVariable>(known);
+                if (!existing || existing->getAddressSpace() != g->getAddressSpace() || !sameShape(existing->getValueType(), g->getValueType()))
+                    throw Refusal("A dynamic library has another " + g->getName().str());
+                return existing;
+            }
+        }
         const auto linkage = g->isDeclaration() ? llvm::GlobalValue::ExternalLinkage : llvm::GlobalValue::InternalLinkage;
         auto *copy = new llvm::GlobalVariable(module, g->getValueType(), g->isConstant(), linkage, nullptr, g->getName(), nullptr,
                                               llvm::GlobalValue::NotThreadLocal, g->getAddressSpace());

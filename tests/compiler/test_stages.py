@@ -1545,6 +1545,39 @@ ret void }
         for libraries in [(exports, imports), (imports, exports)]:
             self.assertEqual([88, 88], self.run_with(*libraries, main=main))
 
+    def test_local_symbols_do_not_hide_library_imports(self):
+        main = air.kernel("""%a = call i32 @helper()
+%b = load i32, ptr addrspace(2) @made
+%c = call i32 @from_lib()
+%s = add i32 %a, %b
+%r0 = add i32 %s, %c""", [], ['i32'], """@made = internal addrspace(2) constant i32 3
+define internal i32 @helper() { ret i32 5 }
+declare i32 @from_lib()""")
+        importer = """@made = external addrspace(2) constant i32
+declare i32 @helper()
+define i32 @from_lib() {
+%a = call i32 @helper()
+%b = load i32, ptr addrspace(2) @made
+%r = add i32 %a, %b
+ret i32 %r }"""
+        exporter = """@made = addrspace(2) constant i32 30
+define i32 @helper() { ret i32 50 }"""
+        self.assertEqual([88, 88], self.run_with(importer, exporter, main=main))
+
+    def test_a_struct_global_is_reshaped_and_checked(self):
+        main = air.kernel("""%p = load %Pair, ptr addrspace(2) @pair
+%a = extractvalue %Pair %p, 0
+%b = extractvalue %Pair %p, 1
+%r0 = add i32 %a, %b""", [], ['i32'], """%Pair = type { i32, i32 }
+@pair = external addrspace(2) constant %Pair""")
+        library = """%Pair = type { i32, i32 }
+@pair = addrspace(2) constant %Pair { i32 10, i32 32 }"""
+        self.assertEqual([42, 42], self.run_with(library, main=main))
+        with self.assertRaisesRegex(lab.Refused, 'pair'):
+            self.run_with('%Pair = type { i32, i64 }\n@pair = addrspace(2) constant %Pair { i32 10, i64 32 }', main=main)
+        with self.assertRaisesRegex(lab.Refused, 'pair'):
+            self.run_with('%Pair = type { i32, i32 }\n@pair = addrspace(1) constant %Pair { i32 10, i32 32 }', main=main)
+
 
 if __name__ == '__main__':
     unittest.main()
