@@ -42,6 +42,7 @@ constexpr NSUInteger entryBytes = sizeof(MTL4TimestampHeapEntry);
     }
 }
 - (void)invalidateCounterRange:(NSRange)range {
+    if (![self has:range]) return;
     memset(static_cast<char *>(_entries.contents) + range.location * entryBytes, 0, range.length * entryBytes);
 }
 
