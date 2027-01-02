@@ -1425,3 +1425,68 @@ fragment float4 f(Corner in [[stage_in]], const device float4 *added [[buffer(2)
         return color;
     });
 }
+
+CASE("metal4.color-attachment-map-binary-functions") {
+    // A derived pipeline created via newRenderPipelineStateWithBinaryFunctions: must keep colorAttachmentMappingState.
+    if (!device.supportsFunctionPointers) refused(@"supportsFunctionPointers is NO");
+    id<MTLLibrary> functions = library(@R"metal(
+[[visible]] float pick(float c) { return c; }
+struct VOut { float4 pos [[position]]; };
+vertex VOut v(uint id [[vertex_id]]) {
+    float2 p[3] = {{-1, -1}, {3, -1}, {-1, 3}};
+    return {float4(p[id], 0, 1)};
+}
+fragment float4 f(visible_function_table<float(float)> t [[buffer(0)]]) {
+    return float4(t[0](0.25f), 0.5f, 0.75f, 1.0f);
+}
+)metal");
+    NSError *error = nil;
+    MTL4BinaryFunctionDescriptor *bf = [MTL4BinaryFunctionDescriptor new];
+    bf.name = @"pick";
+    bf.functionDescriptor = named(functions, @"pick");
+    id<MTL4BinaryFunction> binPick = [metal4().compiler newBinaryFunctionWithDescriptor:bf compilerTaskOptions:nil error:&error];
+    require(binPick, @"no binary function: %@", error);
+    MTL4RenderPipelineDescriptor *rd = [MTL4RenderPipelineDescriptor new];
+    rd.vertexFunctionDescriptor = named(functions, @"v");
+    rd.fragmentFunctionDescriptor = named(functions, @"f");
+    rd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
+    rd.colorAttachmentMappingState = MTL4LogicalToPhysicalColorAttachmentMappingStateInherited;
+    rd.supportFragmentBinaryLinking = YES;
+    id<MTLRenderPipelineState> base = [metal4().compiler newRenderPipelineStateWithDescriptor:rd compilerTaskOptions:nil error:&error];
+    require(base, @"no base pipeline: %@", error);
+    MTL4RenderPipelineBinaryFunctionsDescriptor *add = [MTL4RenderPipelineBinaryFunctionsDescriptor new];
+    add.fragmentAdditionalBinaryFunctions = @[binPick];
+    id<MTLRenderPipelineState> derived = [base newRenderPipelineStateWithBinaryFunctions:add error:&error];
+    require(derived, @"no derived pipeline: %@", error);
+    id<MTLFunctionHandle> handle = [derived functionHandleWithBinaryFunction:binPick stage:MTLRenderStageFragment];
+    require(handle, @"missing fragment handle for pick");
+    MTLVisibleFunctionTableDescriptor *vtd = [MTLVisibleFunctionTableDescriptor visibleFunctionTableDescriptor];
+    vtd.functionCount = 1;
+    id<MTLVisibleFunctionTable> vft = used([derived newVisibleFunctionTableWithDescriptor:vtd stage:MTLRenderStageFragment]);
+    [vft setFunction:handle atIndex:0];
+    id<MTLTexture> t0 = used(target(4, 4)), t1 = used(target(4, 4));
+    run(^(id<MTL4CommandBuffer> commands) {
+        MTL4RenderPassDescriptor *rp = [MTL4RenderPassDescriptor new];
+        rp.colorAttachments[0].texture = t0;
+        rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+        rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+        rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+        rp.colorAttachments[1].texture = t1;
+        rp.colorAttachments[1].loadAction = MTLLoadActionClear;
+        rp.colorAttachments[1].clearColor = MTLClearColorMake(0, 0, 0, 0);
+        rp.colorAttachments[1].storeAction = MTLStoreActionStore;
+        id<MTL4RenderCommandEncoder> enc = [commands renderCommandEncoderWithDescriptor:rp];
+        MTLLogicalToPhysicalColorAttachmentMap *map = [MTLLogicalToPhysicalColorAttachmentMap new];
+        [map setPhysicalIndex:1 forLogicalIndex:0];
+        [enc setColorAttachmentMap:map];
+        [enc setRenderPipelineState:derived];
+        id<MTL4ArgumentTable> args = table(1);
+        [args setResource:vft.gpuResourceID atBufferIndex:0];
+        [enc setArgumentTable:args atStages:MTLRenderStageFragment];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+        [enc endEncoding];
+    });
+    const Color c0 = read<Color>(t0)[0], c1 = read<Color>(t1)[0];
+    expect(c0[3] == 0.0f && c1[0] == 0.25f && c1[1] == 0.5f && c1[2] == 0.75f && c1[3] == 1.0f,
+           @"expected t0=(0,0,0,0) t1=(0.25,0.5,0.75,1), got t0=%@ t1=%@", text(c0), text(c1));
+}

@@ -174,7 +174,10 @@ NSArray<id<MTLFunction>> *sourcesOf(NSArray<id<MTL4BinaryFunction>> *functions) 
         descriptor.fragmentLinkedFunctions = linkMore(descriptor.fragmentLinkedFunctions, fragment);
         made = (id)[_device newRenderPipelineStateWithDescriptor:descriptor options:MTLPipelineOptionNone reflection:nil error:error];
     }
-    if (made) made->_origin = _origin;
+    if (made) {
+        made->_origin = _origin;
+        made->_mapsColors = _mapsColors;
+    }
     return made;
 }
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithAdditionalBinaryFunctions:(MTLRenderPipelineFunctionsDescriptor *)functions
