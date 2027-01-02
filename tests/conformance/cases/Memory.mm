@@ -312,3 +312,16 @@ CASE("memory.allocated-size") {
     expect(device.currentAllocatedSize < before + (4 << 20), @"%ld bytes are still counted after everything is gone",
            long(device.currentAllocatedSize - before));
 }
+
+CASE("memory.small-purgeable-state") {
+    // Sub-allocated small buffers stay non-volatile; KeepCurrent must agree with NonVolatile.
+    id<MTLBuffer> small = buffer(4096);
+    [small setPurgeableState:MTLPurgeableStateEmpty];
+    const MTLPurgeableState kept = [small setPurgeableState:MTLPurgeableStateKeepCurrent];
+    const MTLPurgeableState restored = [small setPurgeableState:MTLPurgeableStateNonVolatile];
+    expect(kept == restored, @"KeepCurrent (%lu) disagrees with NonVolatile (%lu)",
+           (unsigned long)kept, (unsigned long)restored);
+    const MTLPurgeableState after = [small setPurgeableState:MTLPurgeableStateKeepCurrent];
+    expect(after == MTLPurgeableStateNonVolatile, @"after NonVolatile, KeepCurrent returned %lu",
+           (unsigned long)after);
+}

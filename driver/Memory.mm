@@ -113,8 +113,8 @@ adreno::Storage storageFor(MTLResourceOptions options, const adreno::Limits &lim
 - (MTLPurgeableState)setPurgeableState:(MTLPurgeableState)state {
     static_assert(MTLPurgeableStateVolatile - MTLPurgeableStateNonVolatile == int(adreno::Purgeable::Volatile) &&
                   MTLPurgeableStateEmpty - MTLPurgeableStateNonVolatile == int(adreno::Purgeable::Empty));
-    // Pages that are not the driver's are never taken away, nor those that the next memoryless texture will use, nor a sparse one's.
-    if (_surface || _bytes || _memoryless || _sparse) return MTLPurgeableStateNonVolatile;
+    // Pages that are not the driver's are never taken away, nor those that the next memoryless texture will use, nor a sparse or sub-allocated one's.
+    if (_surface || _bytes || _memoryless || _sparse || _allocation.block) return MTLPurgeableStateNonVolatile;
     if (state == MTLPurgeableStateKeepCurrent) {
         if (_purgeable != MTLPurgeableStateVolatile) return _purgeable;     // only what is volatile changes by itself
         state = MTLPurgeableStateVolatile;
