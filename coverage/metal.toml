@@ -102,7 +102,7 @@ apple6 = [
   { name = "Render dynamic libraries", status = "tested", cases = ["library.dynamic-in-draws"] },
   { name = "Compute dynamic libraries", status = "tested", cases = ["library.dynamic", "library.dynamic-from-files", "library.dynamic-under-a-table", "metal4.dynamic-libraries"] },
   { name = "Ray tracing in compute pipelines", status = "partial", cases = ["ray-tracing.triangles", "ray-tracing.instances", "ray-tracing.levels", "ray-tracing.queries", "ray-tracing.intersection-functions", "ray-tracing.refit", "ray-tracing.compaction"], en = "Motion, curves, and structures written to files.", zh = "运动模糊、曲线，以及把加速结构写进文件。" },
-  { name = "Ray tracing in render pipelines", status = "partial", cases = ["ray-tracing.in-a-fragment-function"], en = "The gaps are those of kernels. Only a fragment function is checked, not a vertex or tile function.", zh = "缺口与计算函数相同。只核对过片元函数，没有核对顶点和瓦片函数。" },
+  { name = "Ray tracing in render pipelines", status = "partial", cases = ["ray-tracing.in-a-fragment-function", "ray-tracing.in-a-vertex-function", "ray-tracing.in-a-tile-function"], en = "The gaps are those of kernels. Vertex, fragment, and tile kernel functions are checked.", zh = "缺口与计算函数相同。已核对顶点、片元和瓦片计算函数。" },
   { name = "Texture atomics", status = "tested", cases = ["compute.texture-and-cube-atomics"] },
   { name = "Function pointers in compute pipelines", status = "tested", cases = ["function.visible-tables", "function.tables-of-names", "function.recursion-through-a-table", "function.groups", "function.binary-functions"] },
   { name = "Function pointers in render pipelines", status = "tested", cases = ["function.tables-in-draws"] },

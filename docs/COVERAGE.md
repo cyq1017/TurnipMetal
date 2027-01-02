@@ -136,7 +136,7 @@ Apple 的 [Metal 功能表](https://developer.apple.com/metal/Metal-Feature-Set-
 | Variable rasterization rate | 🟡 | 一张速率图只有一层；画面保持原尺寸；多层或超过 4 个采样的渲染通道不使用速率图。 | | `raster.rate-map` |
 | Vertex amplification | 🟡 | 不能与曲面细分、网格着色器同用；片元函数也不能同时读 amplification_id 和颜色附件。 | | `raster.vertex-amplification`、`raster.amplified-views`、`raster.amplified-patches-and-meshes` |
 | Ray tracing in compute pipelines | 🟡 | 运动模糊、曲线，以及把加速结构写进文件。 | | `ray-tracing.triangles`、`ray-tracing.instances`、`ray-tracing.levels`、`ray-tracing.queries`、`ray-tracing.intersection-functions`、`ray-tracing.refit`、`ray-tracing.compaction` |
-| Ray tracing in render pipelines | 🟡 | 缺口与计算函数相同。只核对过片元函数，没有核对顶点和瓦片函数。 | | `ray-tracing.in-a-fragment-function` |
+| Ray tracing in render pipelines | 🟡 | 缺口与计算函数相同。已核对顶点、片元和瓦片计算函数。 | | `ray-tracing.in-a-fragment-function`、`ray-tracing.in-a-vertex-function`、`ray-tracing.in-a-tile-function` |
 | Global built-ins and bindings | 🟡 | 只支持计算函数的全局内建变量；缺顶点和片元函数的，以及程序作用域的缓冲和贴图。 | | |
 | Memory coherence for textures and buffers in shaders | 🔵 | 没有任何测试。 | | |
 | Per-pipeline shader validation | ⬜ | 驱动没有相应的处理。 | | |

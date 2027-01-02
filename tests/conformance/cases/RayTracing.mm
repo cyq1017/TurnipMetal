@@ -1470,3 +1470,102 @@ fragment float4 f(float4 at [[position]], constant Scene &scene [[buffer(0)]]) {
         expect(seen > 200, @"only %zu pixels show anything", seen);
     }
 }
+
+CASE("ray-tracing.in-a-vertex-function") {
+    needsRayTracing();
+    expect(device.supportsRaytracingFromRender, @"it is not supported in render passes");
+    std::mt19937 rng(14);
+    const std::vector<Model> models = {modelOf({cloud(rng, 200, 2)})};
+    Scene scene;
+    for (uint32_t i = 0; i < 10; i++) scene.push_back({.model = &models[0], .matrix = placed(rng, 0.2, 0.5), .user = i + 1});
+    id<MTLAccelerationStructure> structure = built(of(scene));
+    id<MTLLibrary> functions = joined({tracing, @R"metal(
+struct Point { float4 position [[position]]; float size [[point_size]]; float4 hit [[flat]]; };
+vertex Point v(uint id [[vertex_id]], instance_acceleration_structure structure [[buffer(0)]]) {
+    const uint x = id % 64, y = id / 64;
+    intersector<triangle_data, instancing> i;
+    auto r = i.intersect(ray(float3((float(x) + 0.5f) / 8 - 4, (float(y) + 0.5f) / 8 - 4, -20), float3(0, 0, 1)), structure);
+    Point out;
+    out.position = float4((float(x) + 0.5f) / 32 - 1, 1 - (float(y) + 0.5f) / 32, 0, 1);
+    out.size = 1;
+    out.hit = r.type == intersection_type::none ? float4(0) : float4(r.distance, r.primitive_id, r.user_instance_id, 1);
+    return out;
+}
+fragment float4 f(Point in [[stage_in]]) { return in.hit; }
+)metal"});
+    id<MTLRenderPipelineState> state = pipeline(renderDescriptor(functions));
+    std::vector<simd_double4x4> inverses;
+    for (const Instance &instance : scene) inverses.push_back(simd_inverse(instance.matrix));
+    id<MTLTexture> image = target(64, 64);
+    render(passTo(image), ^(id<MTLRenderCommandEncoder> encoder) {
+        [encoder useResource:models[0].structure usage:MTLResourceUsageRead stages:MTLRenderStageVertex];
+        [encoder setRenderPipelineState:state];
+        [encoder setVertexAccelerationStructure:structure atBufferIndex:0];
+        [encoder drawPrimitives:MTLPrimitiveTypePoint vertexStart:0 vertexCount:64 * 64];
+    });
+    const std::vector<Color> pixels = read<Color>(image);
+    size_t seen = 0;
+    for (size_t i = 0; i < pixels.size(); i++) {
+        const Ray ray = {{(float(i % 64) + 0.5f) / 8 - 4, (float(i / 64) + 0.5f) / 8 - 4, -20}, 0, {0, 0, 1}, INFINITY};
+        const Want want = cast(scene, inverses, ray, {}, nullptr);
+        if (want.unsure) continue;
+        seen += want.hit;
+        const Color &p = pixels[i];
+        const bool same = want.hit ? p[3] == 1 && std::fabs(p[0] - want.distance) < 0.01 && p[1] == want.primitive->number &&
+                                         p[2] == want.instance->user
+                                   : p[3] == 0;
+        if (!same) fail(@"vertex: pixel (%zu, %zu) is %@", i % 64, i / 64, text(p));
+    }
+    expect(seen > 200, @"only %zu pixels show anything", seen);
+}
+
+CASE("ray-tracing.in-a-tile-function") {
+    needsRayTracing();
+    expect(device.supportsRaytracingFromRender, @"it is not supported in render passes");
+    std::mt19937 rng(14);
+    const std::vector<Model> models = {modelOf({cloud(rng, 200, 2)})};
+    Scene scene;
+    for (uint32_t i = 0; i < 10; i++) scene.push_back({.model = &models[0], .matrix = placed(rng, 0.2, 0.5), .user = i + 1});
+    id<MTLAccelerationStructure> structure = built(of(scene));
+    id<MTLLibrary> functions = joined({tracing, @R"metal(
+struct TilePixel { float4 value [[color(0)]]; };
+kernel void t(imageblock<TilePixel, imageblock_layout_implicit> out, uint2 at [[thread_position_in_grid]], uint2 local [[thread_position_in_threadgroup]],
+              instance_acceleration_structure structure [[buffer(0)]]) {
+    intersector<triangle_data, instancing> i;
+    auto r = i.intersect(ray(float3((float(at.x) + 0.5f) / 8 - 4, (float(at.y) + 0.5f) / 8 - 4, -20), float3(0, 0, 1)), structure);
+    out.write(TilePixel{r.type == intersection_type::none ? float4(0) : float4(r.distance, r.primitive_id, r.user_instance_id, 1)}, ushort2(local));
+}
+)metal"});
+    MTLTileRenderPipelineDescriptor *descriptor = [MTLTileRenderPipelineDescriptor new];
+    descriptor.tileFunction = [functions newFunctionWithName:@"t"];
+    descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
+    NSError *error = nil;
+    id<MTLRenderPipelineState> state = [device newRenderPipelineStateWithTileDescriptor:descriptor options:MTLPipelineOptionNone reflection:nil error:&error];
+    require(state, @"no tile pipeline: %@", error);
+    std::vector<simd_double4x4> inverses;
+    for (const Instance &instance : scene) inverses.push_back(simd_inverse(instance.matrix));
+    id<MTLTexture> image = target(64, 64);
+    MTLRenderPassDescriptor *pass = passTo(image);
+    pass.tileWidth = pass.tileHeight = 16;
+    pass.threadgroupMemoryLength = 16 * 16 * sizeof(float) * 4;
+    render(pass, ^(id<MTLRenderCommandEncoder> encoder) {
+        [encoder useResource:models[0].structure usage:MTLResourceUsageRead stages:MTLRenderStageTile];
+        [encoder setRenderPipelineState:state];
+        [encoder setTileAccelerationStructure:structure atBufferIndex:0];
+        [encoder dispatchThreadsPerTile:MTLSizeMake(16, 16, 1)];
+    });
+    const std::vector<Color> pixels = read<Color>(image);
+    size_t seen = 0;
+    for (size_t i = 0; i < pixels.size(); i++) {
+        const Ray ray = {{(float(i % 64) + 0.5f) / 8 - 4, (float(i / 64) + 0.5f) / 8 - 4, -20}, 0, {0, 0, 1}, INFINITY};
+        const Want want = cast(scene, inverses, ray, {}, nullptr);
+        if (want.unsure) continue;
+        seen += want.hit;
+        const Color &p = pixels[i];
+        const bool same = want.hit ? p[3] == 1 && std::fabs(p[0] - want.distance) < 0.01 && p[1] == want.primitive->number &&
+                                         p[2] == want.instance->user
+                                   : p[3] == 0;
+        if (!same) fail(@"tile: pixel (%zu, %zu) is %@", i % 64, i / 64, text(p));
+    }
+    expect(seen > 200, @"only %zu pixels show anything", seen);
+}

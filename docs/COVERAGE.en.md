@@ -136,7 +136,7 @@ The family is the first Apple GPU that has the feature. These are the features o
 | Variable rasterization rate | 🟡 | One layer per map. The target keeps its full size, and passes with layers or more than four samples ignore the map. | | `raster.rate-map` |
 | Vertex amplification | 🟡 | Not with tessellation or meshes, nor when the fragment function reads both amplification_id and color attachments. | | `raster.vertex-amplification`, `raster.amplified-views`, `raster.amplified-patches-and-meshes` |
 | Ray tracing in compute pipelines | 🟡 | Motion, curves, and structures written to files. | | `ray-tracing.triangles`, `ray-tracing.instances`, `ray-tracing.levels`, `ray-tracing.queries`, `ray-tracing.intersection-functions`, `ray-tracing.refit`, `ray-tracing.compaction` |
-| Ray tracing in render pipelines | 🟡 | The gaps are those of kernels. Only a fragment function is checked, not a vertex or tile function. | | `ray-tracing.in-a-fragment-function` |
+| Ray tracing in render pipelines | 🟡 | The gaps are those of kernels. Vertex, fragment, and tile kernel functions are checked. | | `ray-tracing.in-a-fragment-function`, `ray-tracing.in-a-vertex-function`, `ray-tracing.in-a-tile-function` |
 | Global built-ins and bindings | 🟡 | Built-ins of kernels only. Those of vertex and fragment functions, and buffers and textures at program scope, are missing. | | |
 | Memory coherence for textures and buffers in shaders | 🔵 | No test of any kind. | | |
 | Per-pipeline shader validation | ⬜ | The driver does nothing for it. | | |
