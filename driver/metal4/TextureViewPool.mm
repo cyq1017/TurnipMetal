@@ -52,13 +52,8 @@ std::map<uint32_t, AdrenoTextureViewPool *__unsafe_unretained> pools;
 - (uint32_t)apart { return uint32_t(std::max<size_t>(_views.size(), 2)); }
 - (MTLResourceID)baseResourceID { return {shader::textureID(_first, self.apart)}; }
 
-// Puts a texture's slots at INDEX; what an earlier view could write and this one cannot is empty again.
-- (MTLResourceID)place:(adreno::TextureSlots)slots levels:(uint8_t)levels at:(NSUInteger)index __attribute__((objc_direct)) {
-    if (index >= _views.size()) {
-        logRefusal(@"a view beyond the end of its pool");
-        return {};
-    }
-    std::lock_guard held(lock);
+// Puts a texture's slots at INDEX; caller holds lock.
+- (MTLResourceID)placeLocked:(adreno::TextureSlots)slots levels:(uint8_t)levels at:(NSUInteger)index __attribute__((objc_direct)) {
     View &view = _views[index];
     const adreno::TextureSlots mine = {_first + uint32_t(index), self.apart}, own = {view.own, 1};
     for (const adreno::TextureSlots &to : {mine, own}) {
@@ -68,6 +63,16 @@ std::map<uint32_t, AdrenoTextureViewPool *__unsafe_unretained> pools;
     }
     view.levels = levels;
     return {shader::textureID(mine.first, mine.apart)};
+}
+
+// Puts a texture's slots at INDEX; what an earlier view could write and this one cannot is empty again.
+- (MTLResourceID)place:(adreno::TextureSlots)slots levels:(uint8_t)levels at:(NSUInteger)index __attribute__((objc_direct)) {
+    if (index >= _views.size()) {
+        logRefusal(@"a view beyond the end of its pool");
+        return {};
+    }
+    std::lock_guard held(lock);
+    return [self placeLocked:slots levels:levels at:index];
 }
 
 - (MTLResourceID)place:(nullable AdrenoTexture *)texture at:(NSUInteger)index __attribute__((objc_direct)) {
@@ -94,14 +99,21 @@ std::map<uint32_t, AdrenoTextureViewPool *__unsafe_unretained> pools;
                                sourceRange:(NSRange)range
                           destinationIndex:(NSUInteger)index {
     AdrenoTextureViewPool *source = (AdrenoTextureViewPool *)sourcePool;
+    if (!source || index >= _views.size()) {
+        logRefusal(@"a view beyond the end of its pool");
+        return {};
+    }
+    std::lock_guard held(lock);
     const bool backwards = source == self && index > range.location;                      // or it would copy its own copies
     for (NSUInteger i = 0; i < range.length; i++) {
-        const NSUInteger at = backwards ? range.length - 1 - i : i, from = range.location + at;
-        if (from >= source->_views.size()) {
+        const NSUInteger at = backwards ? range.length - 1 - i : i;
+        if (range.location > source->_views.size() || at >= source->_views.size() - range.location ||
+            at >= _views.size() - index) {
             logRefusal(@"a view beyond the end of its pool");
             continue;
         }
-        [self place:{source->_first + uint32_t(from), source.apart} levels:source->_views[from].levels at:index + at];
+        const NSUInteger from = range.location + at;
+        [self placeLocked:{source->_first + uint32_t(from), source.apart} levels:source->_views[from].levels at:index + at];
     }
     return {shader::textureID(_first + uint32_t(index), self.apart)};
 }
