@@ -82,11 +82,11 @@
     return [[AdrenoResourceStateEncoder alloc] initWithCommandBuffer:self samples:PassSamples(*_recording, descriptor)];
 }
 - (id<MTLAccelerationStructureCommandEncoder>)accelerationStructureCommandEncoder {
-    return [[AdrenoAccelerationEncoder alloc] initWithCommandBuffer:self];
+    return [[AdrenoAccelerationEncoder alloc] initWithCommandBuffer:self samples:PassSamples()];
 }
 - (id<MTLAccelerationStructureCommandEncoder>)accelerationStructureCommandEncoderWithDescriptor:
     (MTLAccelerationStructurePassDescriptor *)descriptor {
-    return self.accelerationStructureCommandEncoder;
+    return [[AdrenoAccelerationEncoder alloc] initWithCommandBuffer:self samples:PassSamples(*_recording, descriptor)];
 }
 
 // ---- events

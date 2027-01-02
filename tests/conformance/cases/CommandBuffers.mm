@@ -278,6 +278,57 @@ kernel void run(device uint *out [[buffer(0)]], constant uint &round [[buffer(1)
     dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
 }
 
+CASE("commands.acceleration-pass-samples") {
+    if (!device.supportsRaytracing) refused(@"supportsRaytracing is NO");
+    id<MTLCounterSet> timestamps = nil;
+    for (id<MTLCounterSet> set in device.counterSets)
+        if ([set.name isEqualToString:MTLCommonCounterSetTimestamp]) timestamps = set;
+    bool atStages = [device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary];
+    if (!timestamps || !atStages) {
+        require(!atStages || timestamps, @"samples at stages are supported, but there is no timestamp set");
+        refused(@"supportsCounterSampling: is NO at stage boundaries");
+    }
+    MTLCounterSampleBufferDescriptor *csbDescriptor = [MTLCounterSampleBufferDescriptor new];
+    csbDescriptor.counterSet = timestamps;
+    csbDescriptor.sampleCount = 2;
+    csbDescriptor.storageMode = MTLStorageModeShared;
+    NSError *error = nil;
+    id<MTLCounterSampleBuffer> taken = [device newCounterSampleBufferWithDescriptor:csbDescriptor error:&error];
+    require(taken && taken.sampleCount == 2, @"no sample buffer: %@", error.localizedDescription);
+
+    // One minimal triangle BLAS build so the pass does real acceleration structure work.
+    id<MTLBuffer> vertices = buffer(std::vector<float>{0, 0, 0, 1, 0, 0, 0, 1, 0});
+    MTLAccelerationStructureTriangleGeometryDescriptor *geometry = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+    geometry.vertexBuffer = vertices;
+    geometry.vertexStride = 12;
+    geometry.triangleCount = 1;
+    MTLPrimitiveAccelerationStructureDescriptor *asDescriptor = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+    asDescriptor.geometryDescriptors = @[geometry];
+    MTLAccelerationStructureSizes sizes = [device accelerationStructureSizesWithDescriptor:asDescriptor];
+    id<MTLAccelerationStructure> structure = [device newAccelerationStructureWithSize:sizes.accelerationStructureSize];
+    id<MTLBuffer> scratch = buffer(std::max<NSUInteger>(sizes.buildScratchBufferSize, 256));
+    require(structure && scratch, @"no acceleration structure or scratch buffer");
+
+    MTLAccelerationStructurePassDescriptor *pass = [MTLAccelerationStructurePassDescriptor accelerationStructurePassDescriptor];
+    pass.sampleBufferAttachments[0].sampleBuffer = taken;
+    pass.sampleBufferAttachments[0].startOfEncoderSampleIndex = 0;
+    pass.sampleBufferAttachments[0].endOfEncoderSampleIndex = 1;
+
+    submit(^(id<MTLCommandBuffer> commands) {
+        id<MTLAccelerationStructureCommandEncoder> encoder = [commands accelerationStructureCommandEncoderWithDescriptor:pass];
+        require(encoder, @"no acceleration structure encoder");
+        [encoder buildAccelerationStructure:structure descriptor:asDescriptor scratchBuffer:scratch scratchBufferOffset:0];
+        [encoder endEncoding];
+    });
+
+    NSData *resolved = [taken resolveCounterRange:NSMakeRange(0, 2)];
+    require(resolved.length == 16, @"resolved %lu bytes, not 16", resolved.length);
+    const uint64_t *times = static_cast<const uint64_t *>(resolved.bytes);
+    expect(times[0] != MTLCounterErrorValue && times[1] != MTLCounterErrorValue,
+           @"acceleration pass timestamps were not written: %llu, %llu", times[0], times[1]);
+    expect(times[0] > 0 && times[1] >= times[0], @"unexpected acceleration pass timestamps: %llu, %llu", times[0], times[1]);
+}
+
 CASE("commands.queues-come-back") {
     // More queues than there can be at once, in two rounds. Those of the first have done all their work when they go.
     constexpr uint32_t count = 600;

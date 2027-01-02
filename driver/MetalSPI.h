@@ -176,6 +176,9 @@ typedef struct {
 @interface MTLResourceStatePassSampleBufferAttachmentDescriptorArray (SPI)
 - (nullable MTLResourceStatePassSampleBufferAttachmentDescriptor *)_descriptorAtIndex:(NSUInteger)index;
 @end
+@interface MTLAccelerationStructurePassSampleBufferAttachmentDescriptorArray (SPI)
+- (nullable MTLAccelerationStructurePassSampleBufferAttachmentDescriptor *)_descriptorAtIndex:(NSUInteger)index;
+@end
 @interface MTLRenderPassSampleBufferAttachmentDescriptorArray (SPI)
 - (nullable MTLRenderPassSampleBufferAttachmentDescriptor *)_descriptorAtIndex:(NSUInteger)index;
 @end

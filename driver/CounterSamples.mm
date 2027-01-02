@@ -66,6 +66,12 @@ PassSamples::PassSamples(Recording &recording, MTLResourceStatePassDescriptor *d
         add(recording, _ends, one.sampleBuffer, one.endOfEncoderSampleIndex);
     });
 }
+PassSamples::PassSamples(Recording &recording, MTLAccelerationStructurePassDescriptor *descriptor) {
+    forEachAttachment(descriptor.sampleBufferAttachments, [&](MTLAccelerationStructurePassSampleBufferAttachmentDescriptor *one) {
+        add(recording, _starts, one.sampleBuffer, one.startOfEncoderSampleIndex);
+        add(recording, _ends, one.sampleBuffer, one.endOfEncoderSampleIndex);
+    });
+}
 // The GPU goes through the vertices again for each tile it draws, so both stages take as long as the pass.
 PassSamples::PassSamples(Recording &recording, MTLRenderPassDescriptor *descriptor) {
     forEachAttachment(descriptor.sampleBufferAttachments, [&](MTLRenderPassSampleBufferAttachmentDescriptor *one) {

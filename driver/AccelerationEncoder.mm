@@ -8,12 +8,15 @@
 
 @implementation AdrenoAccelerationEncoder {
     Recording *_recording;
+    PassSamples _samples;
     std::unique_ptr<Builds> _builds;
 }
 
-- (instancetype)initWithCommandBuffer:(AdrenoCommandBuffer *)commandBuffer {
+- (instancetype)initWithCommandBuffer:(AdrenoCommandBuffer *)commandBuffer samples:(PassSamples)samples {
     if (!(self = [super initWithCommandBuffer:commandBuffer])) return nil;
     _recording = commandBuffer->_recording.get();
+    _samples = std::move(samples);
+    _samples.start(*_recording);
     _builds = std::make_unique<Builds>(*_recording, true);
     _recording->hazards.beginEncoder();
     return self;
@@ -21,6 +24,11 @@
 
 - (void)refuse:(SEL)method { _recording->refuse(method); }
 - (NSUInteger)getType { return 1; }                    // compute, as the base class has no number for this one
+
+- (void)endEncoding {
+    _samples.end(*_recording);
+    [super endEncoding];
+}
 
 - (void)buildAccelerationStructure:(id<MTLAccelerationStructure>)structure
                         descriptor:(MTLAccelerationStructureDescriptor *)descriptor
