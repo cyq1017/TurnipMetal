@@ -1225,3 +1225,55 @@ kernel void run(device Commands &commands [[buffer(0)]], uint at [[thread_positi
         require(got == want, @"thread (%u, %u) has %u, not %u", x, i / 8, got, want);
     }
 }
+
+CASE("indirect-commands.overlapping-self-copy") {
+    id<MTLRenderPipelineState> state = pipeline(@R"metal(
+struct Out {
+    float4 position [[position]];
+    float4 color [[flat]];
+};
+vertex Out v(uint id [[vertex_id]], uint instance [[instance_id]], constant uint *tiles [[buffer(0)]]) {
+    uint tile = tiles[instance];
+    float2 corner = float2(tile % 8, tile / 8) + float2(id == 1 || id == 3, id >= 2);
+    return {place(corner, 8), float4(0, instance, tile, 1)};
+}
+fragment float4 f(Out in [[stage_in]], constant float &value [[buffer(0)]]) { return in.color + float4(value, 0, 0, 0); }
+)metal", ^(MTLRenderPipelineDescriptor *descriptor) { descriptor.supportIndirectCommandBuffers = YES; });
+    id<MTLBuffer> numbers = tileNumbers(), values = tileValues();
+    id<MTLIndirectCommandBuffer> icb = commandBuffer(MTLIndirectCommandTypeDraw, 8, false, MTLStorageModeShared, false);
+    for (NSUInteger i = 0; i < 6; i++) {
+        id<MTLIndirectRenderCommand> command = [icb indirectRenderCommandAtIndex:i];
+        [command setRenderPipelineState:state];
+        [command setVertexBuffer:numbers offset:0 atIndex:0];
+        [command setFragmentBuffer:values offset:i * 4 atIndex:0];
+        [command drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:1 baseInstance:i];
+    }
+    const auto renderAndCheck = [&](const std::vector<int> &expected, NSString *label) {
+        for (size_t i = 0; i < expected.size(); i++) {
+            id<MTLTexture> image = target(64, 64);
+            render(passTo(image, MTLClearColorMake(-1, -1, -1, -1)), ^(id<MTLRenderCommandEncoder> encoder) {
+                [encoder executeCommandsInBuffer:icb withRange:NSMakeRange(i, 1)];
+            });
+            const std::vector<Color> pixels = read<Color>(image);
+            const int src = expected[i];
+            const size_t x = (src % 8) * 8 + 4, y = (src / 8) * 8 + 4;
+            const Color p = pixels[y * 64 + x];
+            expect(p[1] == float(src) && p[2] == float(src) && p[3] == 1,
+                   @"%@ slot %zu expected tile %d, got %@", label, i, src, text(p));
+        }
+    };
+    // Shift [0, 4) -> [2, 6): overlapping upward copy should preserve [0, 1, 0, 1, 2, 3].
+    submit(^(id<MTLCommandBuffer> work) {
+        id<MTLBlitCommandEncoder> blit = [work blitCommandEncoder];
+        [blit copyIndirectCommandBuffer:icb sourceRange:NSMakeRange(0, 4) destination:icb destinationIndex:2];
+        [blit endEncoding];
+    });
+    renderAndCheck({0, 1, 0, 1, 2, 3}, @"upward");
+    // Reset source slots so each distinct tile draws once, then shift [2, 6) -> [0, 4).
+    submit(^(id<MTLCommandBuffer> work) {
+        id<MTLBlitCommandEncoder> blit = [work blitCommandEncoder];
+        [blit copyIndirectCommandBuffer:icb sourceRange:NSMakeRange(2, 4) destination:icb destinationIndex:0];
+        [blit endEncoding];
+    });
+    renderAndCheck({0, 1, 2, 3, 2, 3}, @"downward");
+}

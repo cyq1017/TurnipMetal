@@ -98,9 +98,19 @@ enum class Chosen : uint8_t { Nothing, Waits, Placed, Refused };       // Refuse
 }
 - (void)recall:(NSRange)range of:(AdrenoIndirectCommands *)other at:(NSUInteger)index {
     [other placePipelines:range];                      // for the GPU to copy, which comes after what is placed in the copy
-    if (NSMaxRange(range) <= other->_pipelines.size() && index + range.length <= _pipelines.size()) {
-        std::copy_n(other->_pipelines.begin() + range.location, range.length, _pipelines.begin() + index);
-        std::copy_n(other->_chosen.begin() + range.location, range.length, _chosen.begin() + index);
+    if (range.location <= other->_pipelines.size() && range.length <= other->_pipelines.size() - range.location &&
+        index <= _pipelines.size() && range.length <= _pipelines.size() - index) {
+        if (other == self && index > range.location) {
+            std::copy_backward(other->_pipelines.begin() + range.location,
+                               other->_pipelines.begin() + range.location + range.length,
+                               _pipelines.begin() + index + range.length);
+            std::copy_backward(other->_chosen.begin() + range.location,
+                               other->_chosen.begin() + range.location + range.length,
+                               _chosen.begin() + index + range.length);
+        } else {
+            std::copy_n(other->_pipelines.begin() + range.location, range.length, _pipelines.begin() + index);
+            std::copy_n(other->_chosen.begin() + range.location, range.length, _chosen.begin() + index);
+        }
     }
     _refused = _refused ?: other->_refused;
     if (other->_known) _known = true;

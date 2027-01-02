@@ -255,16 +255,41 @@ bool Transfers::reset(AdrenoIndirectCommands *commands, NSRange range) {
     return true;
 }
 bool Transfers::copy(AdrenoIndirectCommands *source, NSRange range, AdrenoIndirectCommands *destination, NSUInteger index) {
+    if (!source || !destination) return false;
     const shader::Commands &layout = source->_layout;
-    if (NSMaxRange(range) > source.size || index + range.length > destination.size || !layout.isLike(destination->_layout)) return false;
+    if (range.location > source.size || range.length > source.size - range.location ||
+        index > destination.size || range.length > destination.size - index ||
+        !layout.isLike(destination->_layout)) return false;
     [destination recall:range of:source at:index];
-    if (!range.length) return true;
+    if (!range.length || (source == destination && range.location == index)) return true;
+    const uint32_t copyBytes = layout.stride - layout.copied;
+    const uint32_t words = copyBytes / sizeof(uint32_t);
+    const bool overlap = source == destination && range.location < index + range.length && index < range.location + range.length;
+    if (overlap) {
+        if (range.length > SIZE_MAX / copyBytes) return false;
+        const Slice scratch = _recording.upkeep.allocate(range.length * copyBytes);
+        if (!scratch.address) return false;
+        copyRows({
+            .from = [source addressOfCommand:range.location] + layout.copied,
+            .to = scratch.address,
+            .bytesPerRowFrom = layout.stride,
+            .bytesPerRowTo = copyBytes,
+        }, words, range.length, source, destination);
+        _recording.hazards.wait(bit(UnitCompute), bit(UnitCompute));
+        copyRows({
+            .from = scratch.address,
+            .to = [destination addressOfCommand:index] + layout.copied,
+            .bytesPerRowFrom = copyBytes,
+            .bytesPerRowTo = layout.stride,
+        }, words, range.length, source, destination);
+        return true;
+    }
     copyRows({
         .from = [source addressOfCommand:range.location] + layout.copied,
         .to = [destination addressOfCommand:index] + layout.copied,
         .bytesPerRowFrom = layout.stride,
         .bytesPerRowTo = layout.stride,
-    }, (layout.stride - layout.copied) / sizeof(uint32_t), range.length, source, destination);
+    }, words, range.length, source, destination);
     return true;
 }
 
