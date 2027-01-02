@@ -63,6 +63,7 @@ struct KernelFunction {
     bool _ordered;                                     // its fragments wait for those of the primitives before, or read what they wrote
     const shader::RenderPipeline *_Nullable _forCommands;               // how those of indirect command buffers bind it, unless refused
     MTL4PipelineDescriptor *_Nullable _unspecialized;                   // that leaves something of the attachments open
+    MTL4RenderPipelineDynamicLinkingDescriptor *_Nullable _unspecializedLinking;
     MTLRenderPipelineReflection *_Nullable _reflection;                 // when Metal 4 was asked for it
 }
 - (nullable instancetype)initWithDevice:(AdrenoDevice *)device

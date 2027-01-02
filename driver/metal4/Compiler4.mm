@@ -224,7 +224,9 @@ static BOOL add(id<MTLBinaryArchive> archive, MTLMeshRenderPipelineDescriptor *d
 
 // Makes the pipeline of TO, which has the functions of GIVEN, after all that both kinds of descriptors call alike.
 template <class From, class To>
-static id<MTLRenderPipelineState> newPipeline(AdrenoCompiler4 *self, From *given, To *to, MTL4CompilerTaskOptions *task, NSError **error) {
+static id<MTLRenderPipelineState> newPipeline(AdrenoCompiler4 *self, From *given, To *to,
+                                              MTL4RenderPipelineDynamicLinkingDescriptor *linking,
+                                              MTL4CompilerTaskOptions *task, NSError **error) {
     if (given.label) to.label = given.label;
     to.rasterSampleCount = std::max<NSUInteger>(given.rasterSampleCount, 1);
     to.alphaToCoverageEnabled = given.alphaToCoverageState == MTL4AlphaToCoverageStateEnabled;
@@ -243,6 +245,7 @@ static id<MTLRenderPipelineState> newPipeline(AdrenoCompiler4 *self, From *given
     if (!made) return nil;
     [self record:given add:^(id<MTLBinaryArchive> archive, NSError **e) { return add(archive, to, e); }];
     made->_unspecialized = open;
+    made->_unspecializedLinking = open ? [linking copy] : nil;
     made->_mapsColors = given.colorAttachmentMappingState == MTL4LogicalToPhysicalColorAttachmentMappingStateInherited;
     if (given.options.shaderReflection) made->_reflection = reflection;
     return made;
@@ -278,7 +281,7 @@ static id<MTLRenderPipelineState> newPipeline(AdrenoCompiler4 *self, From *given
     to.maxFragmentCallStackDepth = fragment.callStackDepth;
     to.vertexDescriptor = from.vertexDescriptor;
     to.inputPrimitiveTopology = from.inputPrimitiveTopology;
-    return newPipeline(self, from, to, options, error);
+    return newPipeline(self, from, to, linking, options, error);
 }
 - (id<MTLRenderPipelineState>)newMeshPipeline:(MTL4MeshRenderPipelineDescriptor *)from
                                        linking:(MTL4RenderPipelineDynamicLinkingDescriptor *)linking
@@ -316,7 +319,7 @@ static id<MTLRenderPipelineState> newPipeline(AdrenoCompiler4 *self, From *given
     to.meshThreadgroupSizeIsMultipleOfThreadExecutionWidth = from.meshThreadgroupSizeIsMultipleOfThreadExecutionWidth;
     to.payloadMemoryLength = from.payloadMemoryLength;
     to.maxTotalThreadgroupsPerMeshGrid = from.maxTotalThreadgroupsPerMeshGrid;
-    return newPipeline(self, from, to, options, error);
+    return newPipeline(self, from, to, linking, options, error);
 }
 - (id<MTLRenderPipelineState>)newTilePipeline:(MTL4TileRenderPipelineDescriptor *)from
                                       linking:(MTL4PipelineStageDynamicLinkingDescriptor *)linking
@@ -357,14 +360,16 @@ static id<MTLRenderPipelineState> newPipeline(AdrenoCompiler4 *self, From *given
 - (id<MTLRenderPipelineState>)newRenderPipelineStateBySpecializationWithDescriptor:(MTL4PipelineDescriptor *)descriptor
                                                                           pipeline:(id<MTLRenderPipelineState>)pipeline
                                                                              error:(NSError **)error {
-    MTL4PipelineDescriptor *open = ((AdrenoRenderPipeline *)pipeline)->_unspecialized;
+    auto *base = (AdrenoRenderPipeline *)pipeline;
+    MTL4PipelineDescriptor *open = base->_unspecialized;
     if ([open isKindOfClass:MTL4RenderPipelineDescriptor.class] && [descriptor isKindOfClass:MTL4RenderPipelineDescriptor.class])
         open = settled((MTL4RenderPipelineDescriptor *)open, (MTL4RenderPipelineDescriptor *)descriptor);
     else if ([open isKindOfClass:MTL4MeshRenderPipelineDescriptor.class] && [descriptor isKindOfClass:MTL4MeshRenderPipelineDescriptor.class])
         open = settled((MTL4MeshRenderPipelineDescriptor *)open, (MTL4MeshRenderPipelineDescriptor *)descriptor);
     else
         return fail(error, @"the pipeline has nothing to specialize");
-    return [self newRenderPipelineStateWithDescriptor:open compilerTaskOptions:nil error:error];
+    return [self newRenderPipelineStateWithDescriptor:open dynamicLinkingDescriptor:base->_unspecializedLinking
+                                  compilerTaskOptions:nil error:error];
 }
 
 - (id<MTL4CompilerTask>)newRenderPipelineStateWithDescriptor:(MTL4PipelineDescriptor *)descriptor

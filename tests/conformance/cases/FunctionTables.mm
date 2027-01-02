@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Functions that a shader gets as values: the tables that hold them, and the ways to link them into the pipeline that calls them.
-#import "../Gpu.h"
+#import "../Metal4.h"
 
 namespace {
 
@@ -358,4 +358,60 @@ kernel void run(device uint4 *out [[buffer(0)]], raytracing::intersection_functi
     expectRun(@"a buffer and a table", state, {7, 3, 12, 0},
               ^(id<MTLComputeCommandEncoder> encoder) { [encoder setIntersectionFunctionTable:table atBufferIndex:1]; });
     expect(contents<uint32_t>(numbers)[3] == 5, @"what is written to the table's buffer is %u, not 5", contents<uint32_t>(numbers)[3]);
+}
+
+CASE("function.metal4-specialize-dynamic-linking") {
+    if (@available(macOS 26.0, *)) {
+        if (!device.supportsFunctionPointersFromRender) refused(@"supportsFunctionPointersFromRender is NO");
+        id<MTLLibrary> functions = library(@R"metal(
+[[visible]] float scaleVal(float x) { return x * 0.5f; }
+vertex float4 v(uint id [[vertex_id]]) { return cover(id); }
+fragment float4 f(visible_function_table<float(float)> table [[buffer(0)]]) {
+    float r = table[0](1.0f);
+    return float4(r, 0.25f, 0.75f, 1.0f);
+}
+)metal");
+        MTL4BinaryFunctionDescriptor *binDescriptor = [MTL4BinaryFunctionDescriptor new];
+        binDescriptor.name = @"scaleVal";
+        binDescriptor.functionDescriptor = named(functions, @"scaleVal");
+        binDescriptor.options = MTL4BinaryFunctionOptionNone;
+        NSError *error = nil;
+        id<MTL4BinaryFunction> scale = [metal4().compiler newBinaryFunctionWithDescriptor:binDescriptor compilerTaskOptions:nil error:&error];
+        require(scale, @"no binary function: %@", error.localizedDescription);
+
+        MTL4RenderPipelineDescriptor *openDescriptor = render4(functions, MTLPixelFormatUnspecialized);
+        openDescriptor.supportFragmentBinaryLinking = YES;
+        MTL4RenderPipelineDynamicLinkingDescriptor *dyn = [MTL4RenderPipelineDynamicLinkingDescriptor new];
+        dyn.fragmentLinkingDescriptor.binaryLinkedFunctions = @[scale];
+        id<MTLRenderPipelineState> open = [metal4().compiler newRenderPipelineStateWithDescriptor:openDescriptor
+                                                                        dynamicLinkingDescriptor:dyn
+                                                                             compilerTaskOptions:nil
+                                                                                           error:&error];
+        require(open, @"no unspecialized pipeline: %@", error.localizedDescription);
+
+        MTL4RenderPipelineDescriptor *rest = (MTL4RenderPipelineDescriptor *)[open newRenderPipelineDescriptorForSpecialization];
+        require(rest, @"no descriptor for specialization");
+        rest.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
+        id<MTLRenderPipelineState> state = [metal4().compiler newRenderPipelineStateBySpecializationWithDescriptor:rest
+                                                                                                          pipeline:open
+                                                                                                             error:&error];
+        require(state, @"specialization failed: %@", error.localizedDescription);
+
+        id<MTLFunctionHandle> handle = [state functionHandleWithBinaryFunction:scale stage:MTLRenderStageFragment];
+        require(handle, @"specialized pipeline lost binary-linked function handle");
+
+        id<MTLVisibleFunctionTable> vft = used([state newVisibleFunctionTableWithDescriptor:places(1) stage:MTLRenderStageFragment]);
+        [vft setFunction:handle atIndex:0];
+        id<MTLTexture> image = used(target(8, 8, MTLPixelFormatRGBA8Unorm));
+        run(^(id<MTL4CommandBuffer> commands) {
+            id<MTL4ArgumentTable> arguments = table(1);
+            [arguments setResource:vft.gpuResourceID atBufferIndex:0];
+            id<MTL4RenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:onto(image)];
+            [encoder setRenderPipelineState:state];
+            [encoder setArgumentTable:arguments atStages:MTLRenderStageFragment];
+            [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+            [encoder endEncoding];
+        });
+        expectPixels(image, @"specialized dynamic binary function", ^Color(int, int) { return {0.5f, 0.25f, 0.75f, 1.0f}; }, 0.01f);
+    }
 }
