@@ -4,6 +4,7 @@
 
 @implementation AdrenoAccelerationStructure {
     AdrenoBuffer *_buffer;                             // that it lies in, when the client gave one
+    NSUInteger _bufferOffset;
 }
 
 - (instancetype)initWithDevice:(AdrenoDevice *)device size:(NSUInteger)size {
@@ -22,6 +23,7 @@
     }
     if (!(self = [self initInHeapOf:buffer->_device memory:buffer->_memory size:buffer->_length - offset options:buffer->_options])) return nil;
     _buffer = buffer;
+    _bufferOffset = offset;
     _address = buffer->_address + offset;
     return self;
 }
@@ -40,5 +42,6 @@
 - (uint64_t)uniqueIdentifier { return _address; }
 - (uint64_t)resourceIndex { return _address; }
 - (id<MTLBuffer>)buffer { return _buffer; }
+- (NSUInteger)bufferOffset { return _bufferOffset; }
 
 @end

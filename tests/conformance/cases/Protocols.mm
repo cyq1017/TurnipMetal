@@ -156,3 +156,12 @@ kernel void run(constant Arguments &given [[buffer(0)]], device float *out [[buf
                 {@"shared event", [device newSharedEvent], @protocol(MTLSharedEvent)},
                 {@"fence", [device newFence], @protocol(MTLFence)}});
 }
+
+CASE("protocol.acceleration-structure-buffer-offset") {
+    if (!device.supportsRaytracing) refused(@"supportsRaytracing is NO");
+    id<MTLAccelerationStructure> structure = [device newAccelerationStructureWithSize:4096];
+    require(structure, @"no acceleration structure");
+    // bufferOffset is declared on MTLResource / _MTLResource SPI; calling it must not throw unrecognized selector.
+    NSUInteger offset = [(id)structure bufferOffset];
+    expect(offset == 0, @"expected bufferOffset 0, got %lu", (unsigned long)offset);
+}
